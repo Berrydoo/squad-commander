@@ -5,108 +5,354 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Squad Commander</title>
   <style>
-    body { font-family: system-ui, sans-serif; margin: 2rem; }
-    #board { display: grid; gap: 3px; width: min(100%, 32rem); }
-    .cell {
-      display: grid;
-      place-items: center;
-      aspect-ratio: 1;
-      background: #e5e7eb;
-      font-weight: bold;
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #10171c; color: #edf1ef; }
+    main { width: min(100% - 2rem, 72rem); margin: 2rem auto; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: clamp(1.9rem, 5vw, 2.8rem); }
+    h2 { font-size: 1rem; margin-bottom: .65rem; }
+    header { margin-bottom: 1.25rem; }
+    #turn-status { color: #b6ccc7; margin-top: .35rem; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+    .stack { display: grid; gap: 1rem; }
+    .panel { background: #1a242b; border: 1px solid #334651; border-radius: .75rem; padding: 1rem; min-width: 0; }
+    #board { display: grid; gap: 3px; }
+    button, input { font: inherit; }
+    button {
+      color: inherit; background: #273a46; border: 1px solid #506775;
+      border-radius: .35rem; padding: .45rem .65rem; cursor: pointer;
     }
-    .blue { background: #1d4ed8; color: white; }
-    .red { background: #b91c1c; color: white; }
-    button.cell { border: 0; cursor: pointer; }
-    .cell[aria-pressed="true"] { box-shadow: inset 0 0 0 3px #facc15; }
+    button:disabled { opacity: .5; cursor: default; }
+    button:focus-visible, summary:focus-visible { outline: 3px solid #f6cf72; outline-offset: 2px; }
+    button[aria-pressed="true"] { border-color: #f6cf72; }
+    button.cell {
+      position: relative; aspect-ratio: 1; display: grid; place-items: center;
+      padding: 0; min-width: 0; background: #3b5147; border: 1px solid transparent;
+    }
+    button.cell:disabled { opacity: 1; }
+    .cell.water { background: #26546b; }
+    .cell.hill { background: #80693f; }
+    .cell.forest { background: #28563b; }
+    .cell.mud { background: #614d34; }
+    .cell.fogged { box-shadow: inset 0 0 0 100vmax #10171c99; }
+    button.cell[aria-pressed="true"] { border: 2px solid #f6cf72; }
+    .unit {
+      display: grid; place-items: center; align-content: center; width: 80%; height: 80%;
+      line-height: 1;
+      border-radius: .28rem; color: white; font-weight: 750; font-size: clamp(.66rem, 2vw, .95rem);
+    }
+    .unit.blue { background: #1b4c9e; }
+    .unit.red { background: #962e34; }
+    .unit.acted { opacity: .65; }
+    .unit small { font-size: .65em; font-weight: 600; }
+    .legend, .controls { display: flex; gap: .45rem; flex-wrap: wrap; }
+    .legend { margin: .7rem 0; color: #c1cfce; font-size: .82rem; }
+    .swatch { display: inline-block; width: .8em; height: .8em; border-radius: 2px; margin-right: .2em; }
+    .swatch.land { background: #3b5147; }
+    .swatch.water { background: #437b9a; }
+    .swatch.hill { background: #a38a54; }
+    .swatch.forest { background: #39764f; }
+    .swatch.mud { background: #806745; }
+    #selection { margin: .65rem 0; min-height: 1.3em; }
+    #turn-messages {
+      margin-top: .25rem; block-size: 2.6em; line-height: 1.3;
+      overflow: auto; overflow-wrap: anywhere; color: #f6cf72;
+    }
+    #reset { margin-left: auto; }
+    #feedback:not(:empty) + #turn-notice { display: none; }
+    .log { margin: 0; padding-left: 1.2rem; max-height: 12rem; overflow: auto; overflow-wrap: anywhere; }
+    .log li + li { margin-top: .3rem; }
+    .muted { color: #b6c5ca; font-size: .9rem; }
+    #order { margin-top: .45rem; display: block; width: 100%; padding: .45rem; color: #bbc7cc; background: #202b33; border: 1px solid #445863; }
+    #agent-empty { margin-top: .7rem; }
+    details { margin-top: .8rem; color: #c7d4d6; font-size: .9rem; }
+    details p { margin-top: .5rem; }
+    .condition-rules { margin: .5rem 0 0; padding-left: 1.25rem; }
+    .condition-rules li + li { margin-top: .4rem; }
+    @media (max-width: 30rem) { #turn-messages { block-size: 3.9em; } }
+    @media (max-width: 47rem) { .layout { grid-template-columns: minmax(0, 1fr); } }
   </style>
 </head>
 <body>
-  <h1>Squad Commander</h1>
-  <p id="status" role="status">Loading board…</p>
-  <div id="board" role="group" aria-label="Game board"></div>
+  <main>
+    <header>
+      <h1>Squad Commander</h1>
+      <p id="turn-status">Loading board…</p>
+      <p id="turn-messages" role="status"><span id="feedback"></span><span id="turn-notice"></span></p>
+    </header>
+    <div class="layout">
+      <section class="panel" aria-label="Battlefield">
+        <div id="board" role="group" aria-label="Game board"></div>
+        <div class="legend" aria-label="Terrain legend">
+          <span><i class="swatch land"></i>Land</span>
+          <span><i class="swatch water"></i>Water</span>
+          <span><i class="swatch hill"></i>Hill</span>
+          <span><i class="swatch forest"></i>Forest</span>
+          <span><i class="swatch mud"></i>Mud</span>
+        </div>
+        <p id="selection">Select a unit from the active squad.</p>
+        <div class="controls" aria-label="Unit actions">
+          <button id="move" type="button" aria-pressed="true" disabled>Move</button>
+          <button id="attack" type="button" aria-pressed="false" disabled>Attack</button>
+          <button id="defend" type="button" disabled>Defend</button>
+          <button id="scout" type="button" disabled>Scout area</button>
+          <button id="heal" type="button" aria-pressed="false" disabled>Heal</button>
+        </div>
+        <div class="controls">
+          <button id="end-turn" type="button" disabled>End turn</button>
+          <button id="reset" type="button" disabled>New map</button>
+        </div>
+        <details>
+          <summary>Game rules</summary>
+          <p>Each unit can act once per turn. Each step can be horizontal, vertical, or diagonal. Select your destination and the game checks for a route within your unit’s movement allowance. An infantry unit can take two diagonal steps in the same direction, or take one diagonal step around mud and another back to its original row. Entering mud uses the unit’s entire move. You can pass through allies, but must end on an empty square. Water and enemies block routes, including diagonals between two blocked squares. Attack an adjacent opponent in any direction, or defend to absorb 1 damage from the next hit before your squad’s next turn.</p>
+          <p>A hill or forest absorbs the first hit a unit takes while occupying that square. Take the opposing squad out of play to win.</p>
+          <h3>Unit types</h3>
+          <p>Each squad starts with three infantry, one heavy, one scout, and one medic. Blue deploys randomly in the left two columns and Red in the right two.</p>
+          <ul class="condition-rules">
+            <li><strong>Infantry (I).</strong> Has 3 HP, moves up to two squares, and deals one damage.</li>
+            <li><strong>Scout (S).</strong> Has 2 HP, moves up to three squares, and always sees three squares in fog, even with radio interference. Attacks and defends normally.</li>
+            <li><strong>Medic (M).</strong> Has 3 HP, moves up to two squares, and deals one damage. As its action, it can restore one health to a wounded, adjacent ally, including diagonally.</li>
+            <li><strong>Heavy (H).</strong> Has 4 HP, moves one square, and deals two damage. A fortified target still takes 1 damage from a heavy attack.</li>
+          </ul>
+          <h3>Game Master toggles</h3>
+          <ul class="condition-rules">
+            <li><strong>Heavy fog.</strong> Enabled at the start of each new map. The active squad normally sees one square around each unit, including diagonals. A unit on a hill sees two squares away. Scout units always see three squares. Other units can use Scout area to see three squares for the turn. Clearing fog reveals the full board.</li>
+            <li><strong>Muddy terrain.</strong> Some land squares become mud. Entering any mud square uses the unit’s entire move, so you can only enter it from an adjacent square. Turning this off dries the extra muddy squares. The map’s original mud stays.</li>
+            <li><strong>Radio interference.</strong> Blocks new Scout actions and suppresses any scouting sight bonus already active. Hill sight and a scout unit’s built-in vision still work in fog. Clearing interference restores an existing scouting bonus if it has yet to expire.</li>
+            <li><strong>Delay reinforcements.</strong> Pauses replacements for both squads. After you clear it, an eligible unit can return at full health at the start of its squad’s next turn if its original square is free. Each squad gets one replacement per game.</li>
+          </ul>
+        </details>
+      </section>
+      <aside class="stack">
+        <section class="panel">
+          <h2>Game Master</h2>
+          <div id="conditions" class="controls" aria-label="Scenario conditions">
+            <button type="button" data-condition="fog" aria-pressed="true" title="Limits the active squad’s view" disabled>Heavy fog</button>
+            <button type="button" data-condition="mud" aria-pressed="false" title="Turns more squares to mud" disabled>Muddy terrain</button>
+            <button type="button" data-condition="radio_interference" aria-pressed="false" title="Blocks scout reports" disabled>Radio interference</button>
+            <button type="button" data-condition="reinforcement_delay" aria-pressed="false" title="Pauses squad replacements" disabled>Delay reinforcements</button>
+          </div>
+        </section>
+        <section class="panel">
+          <h2>Game activity</h2>
+          <p id="game-empty" class="muted">No actions yet.</p>
+          <ol id="game-log" class="log"></ol>
+        </section>
+        <section class="panel">
+          <h2>Commanders</h2>
+          <label class="muted" for="order">Order to Blue commander</label>
+          <input id="order" type="text" disabled placeholder="Available when the commander is connected">
+          <p id="agent-empty" class="muted">No agent activity or tool calls yet.</p>
+          <ol id="agent-log" class="log" aria-label="Agent activity and tool calls"></ol>
+        </section>
+      </aside>
+    </div>
+  </main>
 
-<script type="module">
-  const board = document.querySelector("#board");
-  const status = document.querySelector("#status");
-  let selectedId = null;
-  let movePending = false;
+  <script type="module">
+    const byId = id => document.getElementById(id);
+    const board = byId("board");
+    const conditionButtons = [...document.querySelectorAll("[data-condition]")];
+    const squadName = squad => squad === "blue" ? "Blue" : "Red";
+    const unitTypes = {
+      infantry: { name: "Infantry", letter: "I" },
+      scout: { name: "Scout", letter: "S" },
+      medic: { name: "Medic", letter: "M" },
+      heavy: { name: "Heavy", letter: "H" }
+    };
+    let game = null;
+    let selectedId = null;
+    let mode = "move";
+    let pending = false;
 
-  function render(game) {
-    const size = game.board_size;
-    const unitsBySquare = new Map(
-      game.units.map(unit => [unit.row * size + unit.column, unit])
-    );
+    function renderLog(entries, listId, emptyId) {
+      byId(emptyId).hidden = entries.length > 0;
+      byId(listId).replaceChildren(...entries.slice().reverse().map(entry => {
+        const item = document.createElement("li");
+        item.textContent = entry;
+        return item;
+      }));
+    }
 
-    board.replaceChildren();
-    board.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
-
-    for (let square = 0; square < size * size; square++) {
-      const row = Math.floor(square / size);
-      const column = square % size;
-      const unit = unitsBySquare.get(square);
-      const cell = document.createElement("button");
-
-      cell.type = "button";
-      cell.className = "cell";
-      cell.setAttribute(
-        "aria-label",
-        `${unit?.unit_id ?? "Empty square"}, row ${row + 1}, column ${column + 1}`
+    function render(focusSquare) {
+      const size = game.board_size;
+      const finished = Boolean(game.winner);
+      const selected = game.units.find(unit => unit.unit_id === selectedId);
+      const used = new Set(game.acted_units);
+      const turnExhausted = !finished && !game.units.some(
+        unit => unit.squad === game.active_squad && !used.has(unit.unit_id)
       );
+      const units = new Map(game.units.map(unit => [unit.row * size + unit.column, unit]));
+      const active = document.activeElement.dataset?.square;
+      const focus = focusSquare ?? active;
 
-      if (unit) {
-        cell.classList.add(unit.squad);
-        cell.textContent = unit.unit_id.replace("blue-", "B").replace("red-", "R");
-        cell.setAttribute("aria-pressed", String(unit.unit_id === selectedId));
+      byId("turn-status").textContent = finished
+        ? `${squadName(game.winner)} wins · ${game.victory_reason}`
+        : `Turn ${game.turn} · ${squadName(game.active_squad)} to move`;
+      const moveLimit = selected?.movement_points;
+      const instruction = {
+        move: `Choose a destination within ${moveLimit === 1 ? "1 step" : `${moveLimit} steps`}.`,
+        attack: `Choose an adjacent opponent. Damage: ${selected?.attack_damage}.`,
+        heal: "Choose an adjacent wounded ally."
+      };
+      byId("selection").textContent = selected
+        ? `${selected.unit_id} · ${unitTypes[selected.unit_type].name} · ${instruction[mode]}`
+        : turnExhausted ? "" : "Select a unit from the active squad.";
+      const canAct = Boolean(selected) && !finished && !pending;
+      for (const id of ["move", "attack", "defend"]) {
+        byId(id).disabled = !canAct;
+      }
+      byId("scout").disabled = !canAct || selected.unit_type === "scout" || game.conditions.radio_interference;
+      byId("heal").disabled = !canAct || selected.unit_type !== "medic";
+      for (const id of ["move", "attack", "heal"]) {
+        byId(id).setAttribute("aria-pressed", String(mode === id));
+      }
+      const turnNotice = byId("turn-notice");
+      const notice = turnExhausted ? "No more moves this turn." : "";
+      if (turnNotice.textContent !== notice) turnNotice.textContent = notice;
+      byId("end-turn").disabled = finished || pending;
+      byId("reset").disabled = pending;
+      for (const button of conditionButtons) {
+        button.disabled = finished || pending;
+        button.setAttribute("aria-pressed", String(game.conditions[button.dataset.condition]));
+      }
+      renderLog(game.events, "game-log", "game-empty");
+      renderLog(game.agent_activity, "agent-log", "agent-empty");
+
+      board.style.gridTemplateColumns = `repeat(${size}, minmax(0, 1fr))`;
+      const cells = [];
+      for (let square = 0; square < size * size; square++) {
+        const row = Math.floor(square / size);
+        const column = square % size;
+        const terrain = game.terrain[row][column];
+        const visible = game.visibility[row][column];
+        const unit = units.get(square);
+        const cell = document.createElement("button");
+        cell.type = "button";
+        cell.className = `cell ${terrain}${visible ? "" : " fogged"}`;
+        cell.dataset.square = square;
+        cell.disabled = finished || pending;
+        const coverAvailable = unit && ["hill", "forest"].includes(terrain) && !unit.cover_spent;
+        const contents = unit
+          ? `${unit.unit_id}, ${unitTypes[unit.unit_type].name}, ${unit.health} of ${unit.max_health} health${unit.defending ? ", defending" : ""}${coverAvailable ? ", in cover" : ""}${used.has(unit.unit_id) ? ", already acted" : ""}`
+          : visible ? "Empty square" : "Obscured square";
+        cell.setAttribute("aria-label",
+          `${contents}, ${terrain.replaceAll("_", " ")}, row ${row + 1}, column ${column + 1}`);
+        if (unit) {
+          cell.setAttribute("aria-pressed", String(unit.unit_id === selectedId));
+          const marker = document.createElement("span");
+          marker.className = `unit ${unit.squad}${used.has(unit.unit_id) ? " acted" : ""}`;
+          const id = document.createElement("span");
+          id.textContent = unit.unit_id.replace("blue-", "B").replace("red-", "R");
+          const type = document.createElement("small");
+          type.textContent = unitTypes[unit.unit_type].letter;
+          const health = document.createElement("small");
+          health.textContent = `${unit.health}/${unit.max_health}${unit.defending || coverAvailable ? " ▣" : ""}`;
+          marker.append(id, type, health);
+          cell.append(marker);
+        }
+        cell.addEventListener("click", () => clickSquare(unit, row, column, square));
+        cells.push(cell);
+      }
+      board.replaceChildren(...cells);
+      if (focus !== undefined) board.children[focus]?.focus();
+    }
+
+    function clickSquare(unit, row, column, square) {
+      if (selectedId && mode === "heal") {
+        if (!unit || unit.squad !== game.active_squad || unit.unit_id === selectedId) {
+          byId("feedback").textContent = "Choose an adjacent wounded ally.";
+          return;
+        }
+        submit("/api/actions", "POST", { action: "heal", unit_id: selectedId, target_id: unit.unit_id }, square);
+        return;
       }
 
-      cell.addEventListener("click", async () => {
-        if (movePending) return;
-
-        if (unit) {
-          selectedId = unit.unit_id === selectedId ? null : unit.unit_id;
-          render(game);
-          board.children[square].focus();
-        } else if (selectedId) {
-          await submitMove(row, column);
+      if (unit?.squad === game.active_squad) {
+        if (game.acted_units.includes(unit.unit_id)) {
+          byId("feedback").textContent = `${unit.unit_id} has already acted this turn.`;
+          return;
         }
-      });
-
-      board.append(cell);
+        selectedId = selectedId === unit.unit_id ? null : unit.unit_id;
+        mode = "move";
+        byId("feedback").textContent = "";
+        render(square);
+      } else if (selectedId && mode === "attack" && unit) {
+        submit("/api/actions", "POST", { action: "attack", unit_id: selectedId, target_id: unit.unit_id }, square);
+      } else if (selectedId && mode === "move" && !unit) {
+        submit("/api/moves", "POST", { unit_id: selectedId, row, column }, square);
+      } else if (selectedId) {
+        byId("feedback").textContent = mode === "attack"
+          ? "Choose an opposing unit." : "Choose an empty square or switch to Attack.";
+      }
     }
 
-    status.textContent = `Turn ${game.turn}`;
-  }
+    async function readBoard() {
+      const response = await fetch("/api/game");
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.json();
+    }
 
-  async function submitMove(row, column) {
-    movePending = true;
+    async function submit(path, method, data = {}, focusSquare) {
+      if (pending) return;
+      const previousFocus = document.activeElement;
+      pending = true;
+      byId("feedback").textContent = "";
+      render();
+
+      try {
+        const response = await fetch(path, {
+          method,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...data, expected_turn: game.turn })
+        });
+        const result = await response.json();
+        if (response.status === 409) {
+          game = await readBoard();
+          selectedId = null;
+          mode = "move";
+        }
+        if (!response.ok) {
+          throw new Error(typeof result.detail === "string" ? result.detail : `HTTP ${response.status}`);
+        }
+        game = result;
+        selectedId = null;
+        mode = "move";
+      } catch (error) {
+        byId("feedback").textContent = error.message;
+      } finally {
+        pending = false;
+        render(focusSquare);
+        if (!previousFocus.dataset?.square) previousFocus.focus();
+      }
+    }
+
+    for (const action of ["move", "attack", "heal"]) {
+      byId(action).addEventListener("click", () => { mode = action; render(); });
+    }
+    for (const action of ["defend", "scout"]) {
+      byId(action).addEventListener("click", () => {
+        const unitSquare = Array.from(board.children).findIndex(cell => cell.getAttribute("aria-pressed") === "true");
+        submit("/api/actions", "POST", { action, unit_id: selectedId }, unitSquare);
+      });
+    }
+    for (const button of conditionButtons) {
+      button.addEventListener("click", () => {
+        const condition = button.dataset.condition;
+        submit(`/api/conditions/${condition}`, "PUT", { enabled: !game.conditions[condition] });
+      });
+    }
+    byId("end-turn").addEventListener("click", () => submit("/api/turns/end", "POST"));
+    byId("reset").addEventListener("click", () => submit("/api/game/reset", "POST"));
 
     try {
-      const response = await fetch("/api/moves", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ unit_id: selectedId, row, column })
-      });
-
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
-
-      selectedId = null;
-      render(result);
-      board.children[row * result.board_size + column].focus();
+      game = await readBoard();
+      render();
     } catch (error) {
-      status.textContent = `Move failed. ${error.message}`;
-    } finally {
-      movePending = false;
+      byId("turn-status").textContent = "Board unavailable";
+      byId("feedback").textContent = error.message;
     }
-  }
-
-  try {
-    const response = await fetch("/api/game");
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    render(await response.json());
-  } catch (error) {
-    status.textContent = `Could not load the board. ${error.message}`;
-  }
-</script>
+  </script>
 </body>
 </html>

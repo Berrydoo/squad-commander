@@ -1,0 +1,133 @@
+from dataclasses import replace
+
+from .state import BOARD_SIZE, GameState, Unit, UnitType, record_event
+from .terrain import COVER_TERRAIN, terrain_at
+
+
+def require_playable(state: GameState) -> None:
+    if state.winner:
+        raise ValueError("The game is over. Reset it to play again.")
+
+
+def find_unit(state: GameState, unit_id: str) -> Unit:
+    for unit in state.units:
+        if unit.unit_id == unit_id:
+            return unit
+    raise ValueError(f"Unit with ID {unit_id} not found in the current state.")
+
+
+def unit_for_action(state: GameState, unit_id: str) -> Unit:
+    require_playable(state)
+    unit = find_unit(state, unit_id)
+    if unit.squad != state.active_squad:
+        raise ValueError(f"It is {state.active_squad.title()}'s turn.")
+    if unit.health == 0:
+        raise ValueError(f"{unit_id} is out of play.")
+    if unit_id in state.acted_units:
+        raise ValueError(f"{unit_id} has already acted this turn.")
+    return unit
+
+
+def square_distance(unit: Unit, row: int, column: int) -> int:
+    return max(abs(unit.row - row), abs(unit.column - column))
+
+
+def finish_action(
+    state: GameState, actor: Unit, message: str, *updated_units: Unit
+) -> GameState:
+    updates = {unit.unit_id: unit for unit in updated_units}
+    updated = replace(
+        state,
+        units=tuple(updates.get(unit.unit_id, unit) for unit in state.units),
+        acted_units=(*state.acted_units, actor.unit_id),
+    )
+    return record_event(updated, message)
+
+
+def attack_unit(state: GameState, unit_id: str, target_id: str) -> GameState:
+    actor = unit_for_action(state, unit_id)
+    target = find_unit(state, target_id)
+    if target.squad == actor.squad or target.health == 0:
+        raise ValueError("Choose an opposing unit still in play.")
+    if square_distance(actor, target.row, target.column) != 1:
+        raise ValueError("An attack requires an adjacent opposing unit.")
+
+    terrain = terrain_at(state.board, target.row, target.column)
+    has_cover = terrain in COVER_TERRAIN and not target.cover_spent
+    if target.defending:
+        damage = actor.attack_damage - 1
+        updated_target = replace(target, health=max(0, target.health - damage), defending=False)
+        message = f"{target_id}'s fortification absorbed 1 damage."
+        if damage:
+            message = f"{message} {hit_message(unit_id, updated_target)}"
+    elif has_cover:
+        updated_target = replace(target, cover_spent=True)
+        message = f"{target_id}'s {terrain} cover absorbed the hit."
+    else:
+        updated_target = replace(target, health=max(0, target.health - actor.attack_damage))
+        message = hit_message(unit_id, updated_target)
+    updated = finish_action(state, actor, message, updated_target)
+    if any(unit.squad == target.squad and unit.health > 0 for unit in updated.units):
+        return updated
+    return replace(updated, winner=actor.squad, victory_reason="Opposing squad eliminated")
+
+
+def hit_message(attacker: str, target: Unit) -> str:
+    if target.health == 0:
+        return f"{attacker} took {target.unit_id} out of play."
+    return f"{attacker} hit {target.unit_id}. {target.health} health remains."
+
+
+def heal_unit(state: GameState, unit_id: str, target_id: str) -> GameState:
+    medic = unit_for_action(state, unit_id)
+    if medic.unit_type != UnitType.MEDIC:
+        raise ValueError("Only medics can heal.")
+    target = find_unit(state, target_id)
+    if target.squad != medic.squad or target.health == 0:
+        raise ValueError("Choose an ally still in play.")
+    if square_distance(medic, target.row, target.column) != 1:
+        raise ValueError("Healing requires an adjacent ally.")
+    if target.health >= target.max_health:
+        raise ValueError(f"{target_id} is already at full health.")
+
+    healed = replace(target, health=target.health + 1)
+    return finish_action(state, medic, f"{unit_id} healed {target_id} for 1 health.", healed)
+
+
+def defend_unit(state: GameState, unit_id: str) -> GameState:
+    unit = unit_for_action(state, unit_id)
+    return finish_action(state, unit, f"{unit_id} is defending.", replace(unit, defending=True))
+
+
+def scout_unit(state: GameState, unit_id: str) -> GameState:
+    unit = unit_for_action(state, unit_id)
+    if unit.unit_type == UnitType.SCOUT:
+        raise ValueError("Scout units already have three-square vision.")
+    if state.conditions.radio_interference:
+        raise ValueError("Radio interference prevents scouting reports.")
+    return finish_action(state, unit, f"{unit_id} scouted.", replace(unit, scouting=True))
+
+
+def visible_squares(state: GameState) -> frozenset[tuple[int, int]]:
+    if not state.conditions.fog:
+        return frozenset((row, col) for row in range(BOARD_SIZE) for col in range(BOARD_SIZE))
+    visible = set()
+    for unit in state.units:
+        if unit.squad != state.active_squad or unit.health <= 0:
+            continue
+        radius = sight_range(state, unit)
+        visible.update(
+            (row, col)
+            for row in range(BOARD_SIZE)
+            for col in range(BOARD_SIZE)
+            if square_distance(unit, row, col) <= radius
+        )
+    return frozenset(visible)
+
+
+def sight_range(state: GameState, unit: Unit) -> int:
+    if unit.unit_type == UnitType.SCOUT:
+        return 3
+    if unit.scouting and not state.conditions.radio_interference:
+        return 3
+    return 2 if terrain_at(state.board, unit.row, unit.column) == "hill" else 1
