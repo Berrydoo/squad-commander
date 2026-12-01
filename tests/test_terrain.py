@@ -1,7 +1,10 @@
 import unittest
+from random import Random
 
-from squad_commander.engine.state import initial_state
-from squad_commander.engine.terrain import BOARD_SIZE, connected_land, generate_board, neighbors
+from squad_commander.engine.state import deployment_squares, initial_state
+from squad_commander.engine.terrain import BOARD_SIZE, connected_land, generate_board, neighbors, water_cluster
+
+from tests.terrain_fixtures import board_with
 
 
 class TerrainTests(unittest.TestCase):
@@ -38,3 +41,14 @@ class TerrainTests(unittest.TestCase):
             self.assertEqual(tiles.count("hill"), 6)
             self.assertEqual(tiles.count("forest"), 7)
             self.assertEqual(tiles.count("mud"), 6)
+
+    def test_deployment_uses_dry_column_when_other_column_is_flooded(self):
+        board = board_with(*((row, 1, "water") for row in range(BOARD_SIZE)))
+        squares = deployment_squares(Random(5), board, edge=0, inner=1, count=6)
+        self.assertEqual(len(set(squares)), 6)
+        self.assertEqual({column for _, column in squares}, {0})
+
+    def test_water_cluster_reports_when_no_safe_pair_exists(self):
+        isolated_candidates = [(0, 1), (0, 3), (0, 5)]
+        with self.assertRaisesRegex(RuntimeError, "Could not place a water cluster"):
+            water_cluster(Random(5), isolated_candidates, set())

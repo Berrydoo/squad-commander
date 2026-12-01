@@ -1,7 +1,7 @@
 import unittest
 from dataclasses import FrozenInstanceError
 
-from squad_commander.engine.state import GameState, Unit, UnitType, initial_state
+from squad_commander.engine.state import GameState, Unit, UnitType, initial_state, record_event
 
 
 class TestUnit(unittest.TestCase):
@@ -63,3 +63,13 @@ class TestInitialState(unittest.TestCase):
                 for squad, columns in (("blue", {0, 1}), ("red", {6, 7})):
                     self.assertEqual({unit.column for unit in state.units if unit.squad == squad}, columns)
         self.assertEqual(len(layouts), 100)
+
+
+class TestEventHistory(unittest.TestCase):
+    def test_keeps_last_30_events_without_mutating_the_previous_state(self):
+        previous = GameState((), events=tuple(f"Event {i}" for i in range(30)))
+        updated = record_event(previous, "Event 30")
+
+        self.assertEqual(updated.events, tuple(f"Event {i}" for i in range(1, 31)))
+        self.assertEqual(previous.events[0], "Event 0")
+        self.assertEqual(previous.events[-1], "Event 29")

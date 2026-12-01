@@ -4,7 +4,9 @@ from dataclasses import replace
 from squad_commander.engine.actions import attack_unit, defend_unit, scout_unit, visible_squares
 from squad_commander.engine.movement import move_unit
 from squad_commander.engine.scenario import set_condition
-from squad_commander.engine.state import Condition, GameState, Unit, initial_state, starting_units
+from squad_commander.engine.state import (
+    Condition, Conditions, GameState, Unit, UnitType, initial_state, starting_units,
+)
 from squad_commander.engine.turns import end_turn
 from tests.terrain_fixtures import board_with
 
@@ -113,3 +115,44 @@ class GameRulesTests(unittest.TestCase):
             reinforced, units=(replace(reinforced.units[0], health=0), *reinforced.units[1:])
         )
         self.assertEqual(end_turn(end_turn(disabled_again)).units[0].health, 0)
+
+    def test_defeated_units_cannot_act_or_be_attacked_and_do_not_block_movement(self):
+        blue = Unit("blue-1", "blue", 1, 1)
+        defeated_ally = Unit("blue-2", "blue", 3, 3, health=0)
+        defeated_enemy = Unit("red-1", "red", 2, 2, health=0)
+        state = GameState((blue, defeated_ally, defeated_enemy))
+        with self.assertRaisesRegex(ValueError, "out of play"):
+            defend_unit(state, defeated_ally.unit_id)
+        with self.assertRaisesRegex(ValueError, "opposing unit still in play"):
+            attack_unit(state, blue.unit_id, defeated_enemy.unit_id)
+        moved = move_unit(state, blue.unit_id, defeated_enemy.row, defeated_enemy.column)
+        self.assertEqual((moved.units[0].row, moved.units[0].column), (2, 2))
+
+    def test_defeated_scout_does_not_reveal_tiles_in_fog(self):
+        scout = Unit("blue-5", "blue", 4, 4, unit_type=UnitType.SCOUT)
+        infantry = Unit("blue-1", "blue", 0, 0)
+        fog = Conditions(fog=True)
+        self.assertIn((4, 4), visible_squares(GameState((scout, infantry), conditions=fog)))
+        defeated = replace(scout, health=0)
+        self.assertNotIn((4, 4), visible_squares(GameState((defeated, infantry), conditions=fog)))
+
+    def test_scout_with_passive_vision_rejects_redundant_scout_action(self):
+        scout = Unit("blue-5", "blue", 1, 1, unit_type=UnitType.SCOUT)
+        state = GameState((scout,))
+        with self.assertRaisesRegex(ValueError, "already have three-square vision"):
+            scout_unit(state, scout.unit_id)
+        self.assertEqual(state.acted_units, ())
+
+    def test_condition_toggle_records_only_changes_and_preserves_other_conditions(self):
+        start = initial_state()
+        self.assertIs(set_condition(start, Condition.FOG, True), start)
+        muddy = set_condition(start, Condition.MUD, True)
+        self.assertTrue(muddy.conditions.mud)
+        self.assertTrue(muddy.conditions.fog)
+        self.assertEqual(muddy.events, ("Mud enabled.",))
+        self.assertIs(set_condition(muddy, Condition.MUD, True), muddy)
+        cleared = set_condition(muddy, Condition.MUD, False)
+        self.assertEqual(cleared.conditions, start.conditions)
+        self.assertEqual(cleared.events, ("Mud enabled.", "Mud cleared."))
+        with self.assertRaisesRegex(ValueError, "game is over"):
+            set_condition(replace(cleared, winner="blue"), Condition.MUD, True)

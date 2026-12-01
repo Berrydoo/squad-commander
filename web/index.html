@@ -4,85 +4,31 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Squad Commander</title>
-  <style>
-    :root { color-scheme: dark; font-family: system-ui, sans-serif; }
-    * { box-sizing: border-box; }
-    body { margin: 0; background: #10171c; color: #edf1ef; }
-    main { width: min(100% - 2rem, 72rem); margin: 2rem auto; }
-    h1, h2, p { margin: 0; }
-    h1 { font-size: clamp(1.9rem, 5vw, 2.8rem); }
-    h2 { font-size: 1rem; margin-bottom: .65rem; }
-    header { margin-bottom: 1.25rem; }
-    #turn-status { color: #b6ccc7; margin-top: .35rem; }
-    .layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
-    .stack { display: grid; gap: 1rem; }
-    .panel { background: #1a242b; border: 1px solid #334651; border-radius: .75rem; padding: 1rem; min-width: 0; }
-    #board { display: grid; gap: 3px; }
-    button, input { font: inherit; }
-    button {
-      color: inherit; background: #273a46; border: 1px solid #506775;
-      border-radius: .35rem; padding: .45rem .65rem; cursor: pointer;
-    }
-    button:disabled { opacity: .5; cursor: default; }
-    button:focus-visible, summary:focus-visible { outline: 3px solid #f6cf72; outline-offset: 2px; }
-    button[aria-pressed="true"] { border-color: #f6cf72; }
-    button.cell {
-      position: relative; aspect-ratio: 1; display: grid; place-items: center;
-      padding: 0; min-width: 0; background: #3b5147; border: 1px solid transparent;
-    }
-    button.cell:disabled { opacity: 1; }
-    .cell.water { background: #26546b; }
-    .cell.hill { background: #80693f; }
-    .cell.forest { background: #28563b; }
-    .cell.mud { background: #614d34; }
-    .cell.fogged { box-shadow: inset 0 0 0 100vmax #10171c99; }
-    button.cell[aria-pressed="true"] { border: 2px solid #f6cf72; }
-    .unit {
-      display: grid; place-items: center; align-content: center; width: 80%; height: 80%;
-      line-height: 1;
-      border-radius: .28rem; color: white; font-weight: 750; font-size: clamp(.66rem, 2vw, .95rem);
-    }
-    .unit.blue { background: #1b4c9e; }
-    .unit.red { background: #962e34; }
-    .unit.acted { opacity: .65; }
-    .unit small { font-size: .65em; font-weight: 600; }
-    .legend, .controls { display: flex; gap: .45rem; flex-wrap: wrap; }
-    .legend { margin: .7rem 0; color: #c1cfce; font-size: .82rem; }
-    .swatch { display: inline-block; width: .8em; height: .8em; border-radius: 2px; margin-right: .2em; }
-    .swatch.land { background: #3b5147; }
-    .swatch.water { background: #437b9a; }
-    .swatch.hill { background: #a38a54; }
-    .swatch.forest { background: #39764f; }
-    .swatch.mud { background: #806745; }
-    #selection { margin: .65rem 0; min-height: 1.3em; }
-    #turn-messages {
-      margin-top: .25rem; block-size: 2.6em; line-height: 1.3;
-      overflow: auto; overflow-wrap: anywhere; color: #f6cf72;
-    }
-    #reset { margin-left: auto; }
-    #feedback:not(:empty) + #turn-notice { display: none; }
-    .log { margin: 0; padding-left: 1.2rem; max-height: 12rem; overflow: auto; overflow-wrap: anywhere; }
-    .log li + li { margin-top: .3rem; }
-    .muted { color: #b6c5ca; font-size: .9rem; }
-    #order { margin-top: .45rem; display: block; width: 100%; padding: .45rem; color: #bbc7cc; background: #202b33; border: 1px solid #445863; }
-    #agent-empty { margin-top: .7rem; }
-    details { margin-top: .8rem; color: #c7d4d6; font-size: .9rem; }
-    details p { margin-top: .5rem; }
-    .condition-rules { margin: .5rem 0 0; padding-left: 1.25rem; }
-    .condition-rules li + li { margin-top: .4rem; }
-    @media (max-width: 30rem) { #turn-messages { block-size: 3.9em; } }
-    @media (max-width: 47rem) { .layout { grid-template-columns: minmax(0, 1fr); } }
-  </style>
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <main>
     <header>
       <h1>Squad Commander</h1>
-      <p id="turn-status">Loading board…</p>
-      <p id="turn-messages" role="status"><span id="feedback"></span><span id="turn-notice"></span></p>
+      <p id="turn-status" role="status">Loading board…</p>
+      <div class="message-row">
+        <p id="turn-messages" role="status"><span id="feedback"></span><span id="turn-notice"></span></p>
+        <button id="reset" type="button" disabled>New map</button>
+      </div>
     </header>
     <div class="layout">
       <section class="panel" aria-label="Battlefield">
+        <p id="selection">Select a unit from the active squad.</p>
+        <div class="action-row">
+          <div class="controls" aria-label="Unit actions">
+            <button id="move" type="button" aria-pressed="true" disabled>Move</button>
+            <button id="attack" type="button" aria-pressed="false" disabled>Attack</button>
+            <button id="defend" type="button" disabled>Defend</button>
+            <button id="scout" type="button" disabled>Scout area</button>
+            <button id="heal" type="button" aria-pressed="false" disabled>Heal</button>
+          </div>
+          <button id="end-turn" type="button" disabled>End turn</button>
+        </div>
         <div id="board" role="group" aria-label="Game board"></div>
         <div class="legend" aria-label="Terrain legend">
           <span><i class="swatch land"></i>Land</span>
@@ -91,21 +37,9 @@
           <span><i class="swatch forest"></i>Forest</span>
           <span><i class="swatch mud"></i>Mud</span>
         </div>
-        <p id="selection">Select a unit from the active squad.</p>
-        <div class="controls" aria-label="Unit actions">
-          <button id="move" type="button" aria-pressed="true" disabled>Move</button>
-          <button id="attack" type="button" aria-pressed="false" disabled>Attack</button>
-          <button id="defend" type="button" disabled>Defend</button>
-          <button id="scout" type="button" disabled>Scout area</button>
-          <button id="heal" type="button" aria-pressed="false" disabled>Heal</button>
-        </div>
-        <div class="controls">
-          <button id="end-turn" type="button" disabled>End turn</button>
-          <button id="reset" type="button" disabled>New map</button>
-        </div>
         <details>
           <summary>Game rules</summary>
-          <p>Each unit can act once per turn. Each step can be horizontal, vertical, or diagonal. Select your destination and the game checks for a route within your unit’s movement allowance. An infantry unit can take two diagonal steps in the same direction, or take one diagonal step around mud and another back to its original row. Entering mud uses the unit’s entire move. You can pass through allies, but must end on an empty square. Water and enemies block routes, including diagonals between two blocked squares. Attack an adjacent opponent in any direction, or defend to absorb 1 damage from the next hit before your squad’s next turn.</p>
+          <p>Each unit can act once per turn. Each step can be horizontal, vertical, or diagonal. Select your destination and the game checks for a route within your unit’s movement allowance. An infantry unit can take two diagonal steps in the same direction, or take one diagonal step around mud and another back to its original row. A step into mud costs two movement points, or one for a heavy. You can pass through allies, but must end on an empty square. Water and enemies block routes, including diagonals between two blocked squares. Attack an adjacent opponent in any direction, or defend to absorb 1 damage from the next hit before your squad’s next turn.</p>
           <p>A hill or forest absorbs the first hit a unit takes while occupying that square. Take the opposing squad out of play to win.</p>
           <h3>Unit types</h3>
           <p>Each squad starts with three infantry, one heavy, one scout, and one medic. Blue deploys randomly in the left two columns and Red in the right two.</p>
@@ -118,7 +52,7 @@
           <h3>Game Master toggles</h3>
           <ul class="condition-rules">
             <li><strong>Heavy fog.</strong> Enabled at the start of each new map. The active squad normally sees one square around each unit, including diagonals. A unit on a hill sees two squares away. Scout units always see three squares. Other units can use Scout area to see three squares for the turn. Clearing fog reveals the full board.</li>
-            <li><strong>Muddy terrain.</strong> Some land squares become mud. Entering any mud square uses the unit’s entire move, so you can only enter it from an adjacent square. Turning this off dries the extra muddy squares. The map’s original mud stays.</li>
+            <li><strong>Muddy terrain.</strong> Some land squares become mud. A scout can take one normal step and then enter mud. For other units, entering mud uses the full move. Turning this off dries the extra muddy squares. The map’s original mud stays.</li>
             <li><strong>Radio interference.</strong> Blocks new Scout actions and suppresses any scouting sight bonus already active. Hill sight and a scout unit’s built-in vision still work in fog. Clearing interference restores an existing scouting bonus if it has yet to expire.</li>
             <li><strong>Delay reinforcements.</strong> Pauses replacements for both squads. After you clear it, an eligible unit can return at full health at the start of its squad’s next turn if its original square is free. Each squad gets one replacement per game.</li>
           </ul>
@@ -162,6 +96,7 @@
       heavy: { name: "Heavy", letter: "H" }
     };
     let game = null;
+    let displayedWinner = null;
     let selectedId = null;
     let mode = "move";
     let pending = false;
@@ -178,6 +113,8 @@
     function render(focusSquare) {
       const size = game.board_size;
       const finished = Boolean(game.winner);
+      const celebrateVictory = finished && game.winner !== displayedWinner;
+      displayedWinner = game.winner;
       const selected = game.units.find(unit => unit.unit_id === selectedId);
       const used = new Set(game.acted_units);
       const turnExhausted = !finished && !game.units.some(
@@ -187,7 +124,9 @@
       const active = document.activeElement.dataset?.square;
       const focus = focusSquare ?? active;
 
-      byId("turn-status").textContent = finished
+      const turnStatus = byId("turn-status");
+      turnStatus.classList.toggle("victory", finished);
+      turnStatus.textContent = finished
         ? `${squadName(game.winner)} wins · ${game.victory_reason}`
         : `Turn ${game.turn} · ${squadName(game.active_squad)} to move`;
       const moveLimit = selected?.movement_points;
@@ -243,6 +182,10 @@
           cell.setAttribute("aria-pressed", String(unit.unit_id === selectedId));
           const marker = document.createElement("span");
           marker.className = `unit ${unit.squad}${used.has(unit.unit_id) ? " acted" : ""}`;
+          if (celebrateVictory && unit.squad === game.winner) {
+            marker.classList.add("celebrating");
+            marker.addEventListener("animationend", () => marker.classList.remove("celebrating"), { once: true });
+          }
           const id = document.createElement("span");
           id.textContent = unit.unit_id.replace("blue-", "B").replace("red-", "R");
           const type = document.createElement("small");
@@ -305,7 +248,7 @@
         const response = await fetch(path, {
           method,
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...data, expected_turn: game.turn })
+          body: JSON.stringify({ ...data, match_id: game.match_id, revision: game.revision })
         });
         const result = await response.json();
         if (response.status === 409) {

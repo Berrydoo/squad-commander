@@ -1,0 +1,88 @@
+:root { color-scheme: dark; font-family: system-ui, sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #10171c; color: #edf1ef; }
+main { width: min(100% - 2rem, 72rem); margin: 2rem auto; }
+h1, h2, p { margin: 0; }
+h1 { font-size: clamp(1.9rem, 5vw, 2.8rem); }
+h2 { font-size: 1rem; margin-bottom: .65rem; }
+header { margin-bottom: 1.25rem; }
+#turn-status { color: #b6ccc7; margin-top: .35rem; }
+.layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.stack { display: grid; gap: 1rem; }
+.panel { background: #1a242b; border: 1px solid #334651; border-radius: .75rem; padding: 1rem; min-width: 0; }
+#board { display: grid; gap: 3px; }
+button, input { font: inherit; }
+button {
+  color: inherit; background: #273a46; border: 1px solid #506775;
+  border-radius: .35rem; padding: .45rem .65rem; cursor: pointer;
+}
+button:disabled { opacity: .5; cursor: default; }
+button:focus-visible, summary:focus-visible { outline: 3px solid #f6cf72; outline-offset: 2px; }
+button[aria-pressed="true"] { border-color: #f6cf72; }
+button.cell {
+  position: relative; aspect-ratio: 1; display: grid; place-items: center;
+  padding: 0; min-width: 0; background: #3b5147; border: 1px solid transparent;
+}
+button.cell:disabled { opacity: 1; }
+.cell.water { background: #26546b; }
+.cell.hill { background: #80693f; }
+.cell.forest { background: #28563b; }
+.cell.mud { background: #614d34; }
+.cell.fogged { box-shadow: inset 0 0 0 100vmax #10171c99; }
+button.cell[aria-pressed="true"] { border: 2px solid #f6cf72; }
+.unit {
+  display: grid; place-items: center; align-content: center; width: 80%; height: 80%;
+  line-height: 1;
+  border-radius: .28rem; color: white; font-weight: 750; font-size: clamp(.66rem, 2vw, .95rem);
+}
+.unit.blue { background: #1b4c9e; }
+.unit.red { background: #962e34; }
+.unit.acted { opacity: .65; }
+#turn-status.victory { color: #f6cf72; font-size: 1.35rem; font-weight: 800; }
+.cell .unit.celebrating {
+  position: relative; z-index: 1; opacity: 1;
+  box-shadow: 0 0 0 2px #f6cf72, 0 0 1rem #f6cf72;
+  animation: victory-hop .5s ease-in-out 4;
+}
+@keyframes victory-hop {
+  0%, 50%, 100% { transform: translateY(0) rotate(0); }
+  25% { transform: translateY(-24%) rotate(-22deg); }
+  75% { transform: translateY(-24%) rotate(22deg); }
+}
+@keyframes victory-glow {
+  from { box-shadow: 0 0 0 2px #f6cf72, 0 0 1rem #f6cf72; }
+  to { box-shadow: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cell .unit.celebrating { animation: victory-glow 2s ease-out forwards; }
+}
+.unit small { font-size: .65em; font-weight: 600; }
+.legend, .controls { display: flex; gap: .45rem; flex-wrap: wrap; }
+.message-row, .action-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .45rem; align-items: start;
+}
+.action-row { margin-bottom: .75rem; }
+.legend { margin: .7rem 0; color: #c1cfce; font-size: .82rem; }
+.swatch { display: inline-block; width: .8em; height: .8em; border-radius: 2px; margin-right: .2em; }
+.swatch.land { background: #3b5147; }
+.swatch.water { background: #437b9a; }
+.swatch.hill { background: #a38a54; }
+.swatch.forest { background: #39764f; }
+.swatch.mud { background: #806745; }
+#selection { margin: .65rem 0; min-height: 1.3em; }
+#turn-messages {
+  margin-top: .25rem; block-size: 2.6em; line-height: 1.3;
+  overflow: auto; overflow-wrap: anywhere; color: #f6cf72;
+}
+#feedback:not(:empty) + #turn-notice { display: none; }
+.log { margin: 0; padding-left: 1.2rem; max-height: 12rem; overflow: auto; overflow-wrap: anywhere; }
+.log li + li { margin-top: .3rem; }
+.muted { color: #b6c5ca; font-size: .9rem; }
+#order { margin-top: .45rem; display: block; width: 100%; padding: .45rem; color: #bbc7cc; background: #202b33; border: 1px solid #445863; }
+#agent-empty { margin-top: .7rem; }
+details { margin-top: .8rem; color: #c7d4d6; font-size: .9rem; }
+details p { margin-top: .5rem; }
+.condition-rules { margin: .5rem 0 0; padding-left: 1.25rem; }
+.condition-rules li + li { margin-top: .4rem; }
+@media (max-width: 30rem) { #turn-messages { block-size: 3.9em; } }
+@media (max-width: 47rem) { .layout { grid-template-columns: minmax(0, 1fr); } }

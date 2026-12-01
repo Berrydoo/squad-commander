@@ -38,16 +38,19 @@ class UnitTypeTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Invalid move"):
                     move_unit(state, "blue-1", 2 + distance, 2 + distance)
 
-    def test_mud_uses_full_allowance_for_scout_and_heavy(self):
-        for role in (UnitType.SCOUT, UnitType.HEAVY):
-            with self.subTest(role=role):
-                unit = Unit("blue-1", "blue", 1, 1, unit_type=role)
-                state = GameState((unit,), board=board_with((2, 2, "mud")))
-                self.assertEqual(move_unit(state, unit.unit_id, 2, 2).units[0].row, 2)
-        scout = Unit("blue-1", "blue", 1, 1, unit_type=UnitType.SCOUT)
-        far = GameState((scout,), board=board_with((3, 3, "mud")))
-        with self.assertRaisesRegex(ValueError, "full movement allowance"):
-            move_unit(far, scout.unit_id, 3, 3)
+    def test_heavy_can_enter_adjacent_mud(self):
+        unit = Unit("blue-4", "blue", 1, 1, unit_type=UnitType.HEAVY)
+        state = GameState((unit,), board=board_with((2, 2, "mud")))
+        self.assertEqual(move_unit(state, unit.unit_id, 2, 2).units[0].row, 2)
+
+    def test_scout_can_step_into_mud_after_one_normal_step(self):
+        scout = Unit("blue-5", "blue", 1, 1, unit_type=UnitType.SCOUT)
+        state = GameState((scout,), board=board_with((3, 3, "mud"), (4, 4, "mud")))
+        moved = move_unit(state, scout.unit_id, 3, 3)
+        self.assertEqual((moved.units[0].row, moved.units[0].column), (3, 3))
+        self.assertEqual(moved.acted_units, (scout.unit_id,))
+        with self.assertRaisesRegex(ValueError, "No open route"):
+            move_unit(state, scout.unit_id, 4, 4)
 
     def test_scout_has_passive_vision_during_radio_interference_and_standard_combat(self):
         scout = Unit("blue-5", "blue", 1, 1, unit_type=UnitType.SCOUT)

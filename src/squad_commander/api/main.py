@@ -1,13 +1,14 @@
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from secrets import randbits
 from threading import Lock
 from typing import Literal
+from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, StrictBool, StrictInt
+from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt
 
 from squad_commander.engine.actions import (
     attack_unit, defend_unit, heal_unit, scout_unit, visible_squares,
@@ -22,37 +23,45 @@ from squad_commander.engine.turns import end_turn
 WEB_DIR = Path(__file__).resolve().parents[3] / "web"
 
 
-class TurnRequest(BaseModel):
-    expected_turn: StrictInt | None = None
+@dataclass(frozen=True)
+class Match:
+    match_id: UUID
+    revision: int
+    game: GameState
 
 
-class MoveRequest(TurnRequest):
+class MatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    match_id: UUID
+    revision: StrictInt
+
+
+class MoveRequest(MatchRequest):
     unit_id: str
     row: StrictInt
     column: StrictInt
 
 
-class ActionRequest(TurnRequest):
+class ActionRequest(MatchRequest):
     action: Literal["attack", "defend", "scout", "heal"]
     unit_id: str
     target_id: str | None = None
 
 
-class ConditionRequest(TurnRequest):
+class ConditionRequest(MatchRequest):
     enabled: StrictBool
 
 
-class ResetRequest(TurnRequest):
-    seed: StrictInt | None = None
-
-
-def game_payload(state: GameState) -> dict:
+def game_payload(match: Match) -> dict:
+    state = match.game
     visible = visible_squares(state)
     return {
+        "match_id": match.match_id,
+        "revision": match.revision,
         "board_size": BOARD_SIZE,
         "max_health": MAX_HEALTH,
         "turn": state.turn,
-        "seed": state.seed,
         "active_squad": state.active_squad,
         "terrain": [
             [terrain_at(state.board, row, col, muddy=state.conditions.mud) for col in range(BOARD_SIZE)]
@@ -83,37 +92,46 @@ def game_payload(state: GameState) -> dict:
 
 def create_app(seed: int | None = None) -> FastAPI:
     app = FastAPI(title="Squad Commander")
-    app.state.game = initial_state(randbits(32) if seed is None else seed)
+    app.state.match = Match(uuid4(), 0, initial_state(randbits(128) if seed is None else seed))
     game_lock = Lock()
 
     def update_game(
-        change: Callable[[GameState], GameState], expected_turn: int | None = None,
+        change: Callable[[GameState], GameState], request: MatchRequest, *, new_match: bool = False,
     ) -> dict:
         with game_lock:
-            current = app.state.game
-            if expected_turn is not None and expected_turn != current.turn:
-                raise HTTPException(status_code=409, detail="The turn has changed. Reloaded the board.")
+            current = app.state.match
+            if request.match_id != current.match_id or request.revision != current.revision:
+                raise HTTPException(status_code=409, detail="The game has changed. Reloaded the board.")
             try:
-                updated = change(current)
+                updated = change(current.game)
             except ValueError as error:
                 raise HTTPException(status_code=400, detail=str(error)) from error
-            app.state.game = updated
 
-        return game_payload(updated)
+            if new_match:
+                current = Match(uuid4(), 0, updated)
+            elif updated is not current.game:
+                current = replace(current, revision=current.revision + 1, game=updated)
+            app.state.match = current
+
+        return game_payload(current)
 
     @app.get("/")
     def index():
         return FileResponse(WEB_DIR / "index.html")
 
+    @app.get("/styles.css", include_in_schema=False)
+    def stylesheet():
+        return FileResponse(WEB_DIR / "styles.css", media_type="text/css")
+
     @app.get("/api/game")
     def get_game():
-        return game_payload(app.state.game)
+        return game_payload(app.state.match)
 
     @app.post("/api/moves")
     def post_move(move: MoveRequest):
         return update_game(
             lambda state: move_unit(state, move.unit_id, move.row, move.column),
-            move.expected_turn,
+            move,
         )
 
     @app.post("/api/actions")
@@ -124,26 +142,25 @@ def create_app(seed: int | None = None) -> FastAPI:
             action = attack_unit if command.action == "attack" else heal_unit
             return update_game(
                 lambda state: action(state, command.unit_id, command.target_id),
-                command.expected_turn,
+                command,
             )
         action = defend_unit if command.action == "defend" else scout_unit
-        return update_game(lambda state: action(state, command.unit_id), command.expected_turn)
+        return update_game(lambda state: action(state, command.unit_id), command)
 
     @app.post("/api/turns/end")
-    def post_end_turn(request: TurnRequest | None = None):
-        return update_game(end_turn, request.expected_turn if request else None)
+    def post_end_turn(request: MatchRequest):
+        return update_game(end_turn, request)
 
     @app.put("/api/conditions/{condition}")
     def put_condition(condition: Condition, request: ConditionRequest):
         return update_game(
             lambda state: set_condition(state, condition, request.enabled),
-            request.expected_turn,
+            request,
         )
 
     @app.post("/api/game/reset")
-    def reset_game(request: ResetRequest | None = None):
-        seed = request.seed if request and request.seed is not None else randbits(32)
-        return update_game(lambda state: initial_state(seed), request.expected_turn if request else None)
+    def reset_game(request: MatchRequest):
+        return update_game(lambda _: initial_state(randbits(128)), request, new_match=True)
 
     return app
 

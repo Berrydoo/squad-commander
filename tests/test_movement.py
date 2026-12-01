@@ -82,7 +82,7 @@ class TestMoveUnit(unittest.TestCase):
         self.assertEqual(move_unit(near, "blue-1", 2, 2).units[0].column, 2)
         with self.assertRaisesRegex(ValueError, "No open route"):
             move_unit(near, "blue-1", 3, 3)
-        with self.assertRaisesRegex(ValueError, "uses the full movement allowance"):
+        with self.assertRaisesRegex(ValueError, "No open route"):
             move_unit(far, "blue-1", 3, 3)
 
     def test_move_nonexistent_unit(self):

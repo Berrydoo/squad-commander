@@ -23,6 +23,7 @@ def is_blocked_corner(board: Board, start: Square, end: Square, enemy_squares: s
 def reachable_squares(
     state: GameState, start: Square, enemy_squares: set[Square], movement_points: int,
 ) -> set[Square]:
+    mud_cost = min(2, movement_points)
     remaining = {start: movement_points}
     frontier = [start]
     while frontier:
@@ -33,7 +34,7 @@ def reachable_squares(
             if is_blocked_corner(state.board, square, destination, enemy_squares):
                 continue
             terrain = terrain_at(state.board, *destination, muddy=state.conditions.mud)
-            points = remaining[square] - (movement_points if terrain == "mud" else 1)
+            points = remaining[square] - (mud_cost if terrain == "mud" else 1)
             if points > remaining.get(destination, -1):
                 remaining[destination] = points
                 if points:
@@ -64,8 +65,6 @@ def move_unit(state: GameState, unit_id: str, new_row: int, new_column: int) -> 
     }
     if destination in occupied:
         raise ValueError(f"New position {destination} is already occupied by another unit.")
-    if terrain == "mud" and distance > 1:
-        raise ValueError("Entering mud uses the full movement allowance. Choose an adjacent mud square.")
     enemy_squares = {square for square, squad in occupied.items() if squad != unit.squad}
     if destination not in reachable_squares(state, (unit.row, unit.column), enemy_squares, movement_points):
         raise ValueError("No open route within this unit’s movement allowance.")

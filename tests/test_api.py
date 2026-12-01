@@ -1,15 +1,33 @@
+import asyncio
 import json
 import unittest
 from dataclasses import replace
 
 from squad_commander.api.main import create_app
-from squad_commander.engine.state import GameState, Unit, UnitType
+from squad_commander.engine.state import Conditions, GameState, Unit, UnitType
 from tests.terrain_fixtures import board_with
 
 
 class GameApiTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.app = create_app(seed=8)
+
+    @property
+    def game(self):
+        return self.app.state.match.game
+
+    @game.setter
+    def game(self, game):
+        self.app.state.match = replace(self.app.state.match, game=game)
+
+    @staticmethod
+    def match_version(snapshot):
+        return {"match_id": snapshot["match_id"], "revision": snapshot["revision"]}
+
+    async def command(self, method, path, payload=None):
+        status, snapshot = await self.request("GET", "/api/game")
+        self.assertEqual(status, 200)
+        return await self.request(method, path, {**self.match_version(snapshot), **(payload or {})})
 
     async def request(self, method, path, payload=None):
         body = b"" if payload is None else json.dumps(payload).encode()
@@ -55,7 +73,8 @@ class GameApiTests(unittest.IsolatedAsyncioTestCase):
             [(unit["unit_type"], unit["health"], unit["max_health"]) for unit in board["units"][3:5]],
             [("heavy", 4, 4), ("scout", 2, 2)],
         )
-        self.assertEqual(board["seed"], 8)
+        self.assertNotIn("seed", board)
+        self.assertEqual(board["revision"], 0)
         terrain = {tile for row in board["terrain"] for tile in row}
         self.assertEqual(terrain, {"land", "water", "mud", "hill", "forest"})
         self.assertEqual(board["agent_activity"], [])
@@ -63,69 +82,80 @@ class GameApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 200)
         self.assertIn("/api/actions", schema["paths"])
 
+    async def test_home_links_to_served_stylesheet(self):
+        status, html = await self.request("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertIn(b'<link rel="stylesheet" href="styles.css">', html)
+        self.assertNotIn(b"<style>", html)
+        status, styles = await self.request("GET", "/styles.css")
+        self.assertEqual(status, 200)
+        self.assertIn(b"#board {", styles)
+
     async def test_move_turn_stale_request_and_reset(self):
-        self.app.state.game = GameState((Unit("blue-1", "blue", 1, 0),))
-        status, moved = await self.request(
-            "POST", "/api/moves", {"unit_id": "blue-1", "row": 1, "column": 1, "expected_turn": 1},
+        self.game = GameState((Unit("blue-1", "blue", 1, 0),))
+        status, moved = await self.command(
+            "POST", "/api/moves", {"unit_id": "blue-1", "row": 1, "column": 1},
         )
         self.assertEqual(status, 200)
         self.assertEqual(moved["units"][0]["column"], 1)
-        status, switched = await self.request("POST", "/api/turns/end", {"expected_turn": 1})
+        status, switched = await self.command("POST", "/api/turns/end")
         self.assertEqual(status, 200)
         self.assertEqual((switched["turn"], switched["active_squad"]), (2, "red"))
-        status, _ = await self.request("POST", "/api/turns/end", {"expected_turn": 1})
+        status, _ = await self.request("POST", "/api/turns/end", self.match_version(moved))
         self.assertEqual(status, 409)
-        status, _ = await self.request(
-            "POST", "/api/moves", {"unit_id": "blue-1", "row": 1, "column": 2, "expected_turn": 2},
+        status, _ = await self.command(
+            "POST", "/api/moves", {"unit_id": "blue-1", "row": 1, "column": 2},
         )
         self.assertEqual(status, 400)
         self.assertEqual(await self.request("GET", "/api/game"), (200, switched))
-        status, cleared = await self.request("PUT", "/api/conditions/fog", {"enabled": False})
+        status, cleared = await self.command("PUT", "/api/conditions/fog", {"enabled": False})
         self.assertEqual(status, 200)
         self.assertFalse(cleared["conditions"]["fog"])
-        status, reset = await self.request("POST", "/api/game/reset", {"seed": 19})
+        status, reset = await self.command("POST", "/api/game/reset")
         self.assertEqual(status, 200)
         self.assertEqual(reset["turn"], 1)
         self.assertTrue(reset["conditions"]["fog"])
         self.assertEqual({unit["column"] for unit in reset["units"]}, {0, 1})
-        self.assertEqual(reset["seed"], 19)
-        self.assertEqual(await self.request("POST", "/api/game/reset", {"seed": 19}), (200, reset))
+        self.assertNotIn("seed", reset)
+        self.assertNotEqual(reset["match_id"], cleared["match_id"])
+        self.assertEqual(reset["revision"], 0)
+        self.assertEqual(await self.request("GET", "/api/game"), (200, reset))
 
     async def test_game_master_fog_and_scouting_hide_and_reveal_units(self):
-        self.app.state.game = GameState((
+        self.game = GameState((
             Unit("blue-3", "blue", 3, 2),
             Unit("red-3", "red", 3, 5),
         ))
-        status, fog = await self.request("PUT", "/api/conditions/fog", {"enabled": True})
+        status, fog = await self.command("PUT", "/api/conditions/fog", {"enabled": True})
         self.assertEqual(status, 200)
         self.assertEqual([unit["unit_id"] for unit in fog["units"]], ["blue-3"])
         self.assertFalse(fog["visibility"][3][5])
-        status, scout = await self.request("POST", "/api/actions", {"action": "scout", "unit_id": "blue-3"})
+        status, scout = await self.command("POST", "/api/actions", {"action": "scout", "unit_id": "blue-3"})
         self.assertEqual(status, 200)
         self.assertTrue(scout["visibility"][3][5])
         self.assertEqual(len(scout["units"]), 2)
 
     async def test_diagonal_move_and_attack_use_the_existing_endpoints(self):
-        self.app.state.game = GameState((
+        self.game = GameState((
             Unit("blue-1", "blue", 2, 2),
             Unit("blue-2", "blue", 0, 0),
             Unit("red-1", "red", 3, 3),
         ))
-        status, moved = await self.request("POST", "/api/moves", {"unit_id": "blue-2", "row": 1, "column": 1})
+        status, moved = await self.command("POST", "/api/moves", {"unit_id": "blue-2", "row": 1, "column": 1})
         self.assertEqual(status, 200)
         self.assertEqual((moved["units"][1]["row"], moved["units"][1]["column"]), (1, 1))
-        status, attacked = await self.request(
+        status, attacked = await self.command(
             "POST", "/api/actions", {"action": "attack", "unit_id": "blue-1", "target_id": "red-1"},
         )
         self.assertEqual(status, 200)
         self.assertEqual(attacked["units"][2]["health"], 2)
 
     async def test_medic_heals_ally_through_action_endpoint(self):
-        self.app.state.game = GameState((
+        self.game = GameState((
             Unit("blue-6", "blue", 1, 1, unit_type=UnitType.MEDIC),
             Unit("blue-1", "blue", 2, 2, health=2),
         ))
-        status, game = await self.request(
+        status, game = await self.command(
             "POST", "/api/actions", {"action": "heal", "unit_id": "blue-6", "target_id": "blue-1"},
         )
         self.assertEqual(status, 200)
@@ -143,23 +173,147 @@ class GameApiTests(unittest.IsolatedAsyncioTestCase):
         for name, board, (row, column) in cases:
             with self.subTest(route=name):
                 ally = Unit("blue-2", "blue", 3, 2)
-                self.app.state.game = GameState((unit, ally), board=board)
-                status, game = await self.request(
+                self.game = GameState((unit, ally), board=board)
+                status, game = await self.command(
                     "POST", "/api/moves",
-                    {"unit_id": unit.unit_id, "row": row, "column": column, "expected_turn": 1},
+                    {"unit_id": unit.unit_id, "row": row, "column": column},
                 )
                 self.assertEqual(status, 200, game)
                 self.assertEqual((game["units"][0]["row"], game["units"][0]["column"]), (row, column))
                 self.assertEqual(game["acted_units"], [unit.unit_id])
 
+    async def test_scout_can_enter_weather_mud_after_one_normal_step(self):
+        scout = Unit("blue-5", "blue", 1, 1, unit_type=UnitType.SCOUT)
+        self.game = GameState(
+            (scout,), board=board_with((3, 3, "wet_ground")), conditions=Conditions(mud=True),
+        )
+        status, game = await self.command(
+            "POST", "/api/moves", {"unit_id": scout.unit_id, "row": 3, "column": 3},
+        )
+        self.assertEqual(status, 200, game)
+        self.assertEqual(game["terrain"][3][3], "mud")
+        self.assertEqual((game["units"][0]["row"], game["units"][0]["column"]), (3, 3))
+
     async def test_rejected_move_does_not_consume_action(self):
-        self.app.state.game = replace(
-            self.app.state.game,
+        self.game = replace(
+            self.game,
             units=(Unit("blue-1", "blue", 1, 2), Unit("red-1", "red", 1, 7)),
             board=board_with((1, 3, "water")),
         )
         before = await self.request("GET", "/api/game")
-        status, error = await self.request("POST", "/api/moves", {"unit_id": "blue-1", "row": 1, "column": 3})
+        status, error = await self.command("POST", "/api/moves", {"unit_id": "blue-1", "row": 1, "column": 3})
         self.assertEqual(status, 400)
         self.assertIn("water", error["detail"])
         self.assertEqual(await self.request("GET", "/api/game"), before)
+
+    async def test_targeted_actions_require_a_target_and_preserve_state(self):
+        before = await self.request("GET", "/api/game")
+        for action in ("attack", "heal"):
+            with self.subTest(action=action):
+                status, error = await self.command(
+                    "POST", "/api/actions", {"action": action, "unit_id": "blue-1"},
+                )
+                self.assertEqual(status, 400)
+                self.assertIn("target", error["detail"].lower())
+                self.assertEqual(await self.request("GET", "/api/game"), before)
+
+    async def test_invalid_request_fields_do_not_change_the_game(self):
+        cases = (
+            ("POST", "/api/moves", {"unit_id": "blue-1", "row": "2", "column": 1}, "row"),
+            ("POST", "/api/actions", {"action": "wait", "unit_id": "blue-1"}, "action"),
+            ("PUT", "/api/conditions/fog", {"enabled": "false"}, "enabled"),
+            ("PUT", "/api/conditions/unknown", {"enabled": True}, "condition"),
+        )
+        before = await self.request("GET", "/api/game")
+        for method, path, body, invalid_field in cases:
+            with self.subTest(path=path, field=invalid_field):
+                status, error = await self.request(method, path, body)
+                self.assertEqual(status, 422)
+                self.assertIn(invalid_field, [item["loc"][-1] for item in error["detail"]])
+                self.assertEqual(await self.request("GET", "/api/game"), before)
+
+    async def test_defend_endpoint_uses_the_action_and_rejects_repeat(self):
+        status, game = await self.command(
+            "POST", "/api/actions", {"action": "defend", "unit_id": "blue-1"},
+        )
+        self.assertEqual(status, 200, game)
+        unit = next(unit for unit in game["units"] if unit["unit_id"] == "blue-1")
+        self.assertTrue(unit["defending"])
+        self.assertEqual(game["acted_units"], ["blue-1"])
+        status, error = await self.command(
+            "POST", "/api/actions", {"action": "defend", "unit_id": "blue-1"},
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("already acted", error["detail"])
+        self.assertEqual(await self.request("GET", "/api/game"), (200, game))
+
+    async def test_victory_response_hides_defeated_unit_and_blocks_further_actions(self):
+        self.game = GameState((
+            Unit("blue-1", "blue", 1, 1),
+            Unit("red-1", "red", 1, 2, health=1),
+        ), conditions=Conditions(fog=True))
+        status, game = await self.command(
+            "POST", "/api/actions", {"action": "attack", "unit_id": "blue-1", "target_id": "red-1"},
+        )
+        self.assertEqual(status, 200, game)
+        self.assertEqual(game["winner"], "blue")
+        self.assertEqual([unit["unit_id"] for unit in game["units"]], ["blue-1"])
+        self.assertTrue(game["victory_reason"])
+        status, error = await self.command("POST", "/api/turns/end")
+        self.assertEqual(status, 400)
+        self.assertIn("game is over", error["detail"])
+        self.assertEqual(await self.request("GET", "/api/game"), (200, game))
+
+    async def test_mutations_require_match_id_and_revision(self):
+        before = await self.request("GET", "/api/game")
+        for method, path, payload in (
+            ("POST", "/api/turns/end", None),
+            ("POST", "/api/game/reset", None),
+            ("POST", "/api/moves", {"unit_id": "blue-1", "row": 1, "column": 1}),
+            ("POST", "/api/actions", {"action": "defend", "unit_id": "blue-1"}),
+            ("PUT", "/api/conditions/fog", {"enabled": False}),
+        ):
+            with self.subTest(path=path):
+                status, _ = await self.request(method, path, payload)
+                self.assertEqual(status, 422)
+        self.assertEqual(await self.request("GET", "/api/game"), before)
+
+    async def test_old_match_command_cannot_mutate_new_match_at_same_revision(self):
+        _, original = await self.request("GET", "/api/game")
+        status, reset = await self.command("POST", "/api/game/reset")
+        self.assertEqual(status, 200, reset)
+        self.assertEqual((original["turn"], original["revision"]), (reset["turn"], reset["revision"]))
+        self.assertNotEqual(original["match_id"], reset["match_id"])
+        status, _ = await self.request(
+            "POST", "/api/actions",
+            {**self.match_version(original), "action": "defend", "unit_id": "blue-1"},
+        )
+        self.assertEqual(status, 409)
+        self.assertEqual(await self.request("GET", "/api/game"), (200, reset))
+
+    async def test_two_commands_from_same_revision_cannot_both_succeed(self):
+        _, original = await self.request("GET", "/api/game")
+        version = self.match_version(original)
+        results = await asyncio.gather(*(
+            self.request("POST", "/api/actions", {**version, "action": "defend", "unit_id": unit_id})
+            for unit_id in ("blue-1", "blue-2")
+        ))
+        self.assertCountEqual([status for status, _ in results], [200, 409])
+        updated = next(game for status, game in results if status == 200)
+        self.assertEqual(updated["match_id"], original["match_id"])
+        self.assertEqual(updated["revision"], original["revision"] + 1)
+        self.assertEqual(updated["turn"], original["turn"])
+        self.assertEqual(len(updated["acted_units"]), 1)
+        self.assertEqual(await self.request("GET", "/api/game"), (200, updated))
+
+    async def test_public_reset_rejects_a_client_supplied_seed(self):
+        before = await self.request("GET", "/api/game")
+        status, error = await self.command("POST", "/api/game/reset", {"seed": 8})
+        self.assertEqual(status, 422)
+        self.assertIn("seed", [item["loc"][-1] for item in error["detail"]])
+        self.assertEqual(await self.request("GET", "/api/game"), before)
+
+    async def test_reapplying_condition_does_not_increase_revision(self):
+        _, original = await self.request("GET", "/api/game")
+        status, unchanged = await self.command("PUT", "/api/conditions/fog", {"enabled": True})
+        self.assertEqual((status, unchanged), (200, original))
