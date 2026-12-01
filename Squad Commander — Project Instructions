@@ -1,0 +1,302 @@
+Squad Commander — Project Instructions
+
+1. Project Purpose
+
+We are building Squad Commander AI, a playable, browser-based tactical squad simulation, as a hands-on learning project for the AWS Agentic AI Demonstrated micro-credential.
+
+The primary goal is learning, not finishing quickly.
+
+We want to develop practical expertise with AWS agentic AI services by building, deploying, testing, troubleshooting, and understanding a real application.
+
+Our target is approximately 24–30 development hours, but this is flexible. We may spend 35+ hours if necessary to properly understand the technology.
+
+The game must be genuinely playable and enjoyable, not merely a collection of artificial examples designed to demonstrate AWS services.
+
+2. Official AWS Assessment Information
+
+Assessment: AWS Agentic AI Demonstrated
+
+Official page:
+https://skillbuilder.aws/learn/GTGKXBWUGU/aws-agentic-ai-demonstrated/SJK9ZKVCYU
+
+This is a hands-on AWS exam lab involving migration of an existing system to Amazon Bedrock AgentCore.
+
+* Duration: 130 minutes
+* Challenges are randomized.
+* The assessment cannot be paused or restarted.
+* Failed attempts require a 25-day waiting period.
+* Challenges involve configuring, integrating, deploying, and troubleshooting AWS services.
+
+Six Official Assessment Objectives
+
+1. Configure OAuth 2.0 authentication.
+2. Troubleshoot AgentCore Gateway tool routing.
+3. Deploy the knowledge base and knowledge base specialist agent runtime.
+4. Configure AgentCore Memory for conversation persistence.
+5. Configure content safety using Amazon Bedrock Guardrails.
+6. Secure agent runtimes using VPC networking.
+
+AWS Services
+
+The assessment identifies:
+
+* Amazon Bedrock and Amazon Bedrock AgentCore
+* Amazon Cognito
+* Amazon DynamoDB
+* AWS Lambda
+* Amazon S3
+* Amazon OpenSearch Service
+
+These objectives and services should guide our architecture and learning exercises.
+
+Do not confuse this micro-credential with the AWS Certified Generative AI Developer – Professional certification.
+
+3. Game Concept
+
+The first scenario is called Bridge Assault.
+
+Two opposing squads, each containing six simulated soldiers, compete for control of a bridge.
+
+Blue Squad
+
+* Controlled by an AI Squad Commander using Amazon Bedrock and Strands Agents.
+* The human player is Blue’s commanding officer.
+* The player issues natural-language orders.
+* The commander interprets orders, evaluates the battlefield, and selects actions.
+
+Example order:
+
+“Get our squad across the bridge, but keep casualties low.”
+
+Red Squad
+
+* Controlled by an independent AI Squad Commander.
+* Defends the bridge.
+* Makes decisions based on its own objectives and battlefield observations.
+
+Field Intelligence Agent
+
+A third AI agent specializes in retrieving information from a knowledge base.
+
+* Deployed as a separate AgentCore Runtime.
+* Uses Amazon Bedrock Knowledge Bases.
+* Retrieves fictional mission briefings, terrain descriptions, unit capabilities, and game rules.
+* Can provide different information to Blue and Red based on their authorized access.
+
+This agent should have a genuine gameplay purpose.
+
+Human Game Master
+
+The player can interrupt the simulation and introduce controlled scenario changes:
+
+* Heavy fog
+* Rain or muddy terrain
+* Bridge damage
+* Radio interference
+* Delayed reinforcements
+
+These events must be validated and applied by the game engine, not arbitrarily invented by an LLM.
+
+4. Game Mechanics
+
+Keep the initial game small.
+
+* Approximately 8×8 battlefield grid
+* Six units per squad
+* Turn-based gameplay
+* Movement, attack, defend, and scout actions
+* Abstract health and combat mechanics
+* Terrain and visibility effects
+* Victory and defeat conditions
+* Browser interface with battlefield visualization
+* Natural-language command input
+* Agent activity and tool-call logs
+* Turn advancement and Game Master controls
+
+Individual soldiers are simulated entities, not separate LLM agents.
+
+The Blue and Red commanders are genuine AI agents.
+
+Avoid elaborate animations, multiplayer, large maps, or unnecessarily complicated combat systems.
+
+5. Critical Architecture Decision
+
+AgentCore Memory must NOT replace the deterministic game-state engine.
+
+The game engine is authoritative for:
+
+* Unit positions
+* Health
+* Movement
+* Combat results
+* Turn progression
+* Terrain conditions
+* Victory conditions
+
+AgentCore Memory stores contextual information such as:
+
+* Human orders
+* Conversation history
+* Commander decisions
+* Important mission observations
+* Information useful for replanning
+
+We must distinguish authoritative application state from conversational agent memory.
+
+Use DynamoDB for durable game-state persistence when deploying to AWS.
+
+The game engine must validate all agent actions. Agents cannot directly modify authoritative game state.
+
+6. AWS Architecture and Exam Coverage
+
+Every official assessment objective must receive:
+
+1. A meaningful implementation.
+2. An explanation of the relevant AWS concepts.
+3. A verification test.
+4. A deliberate troubleshooting exercise.
+
+OAuth 2.0 and Cognito
+
+Implement authentication and appropriate authorization for access to the agent application.
+
+Learn token handling, authentication flows, permissions, and common configuration errors.
+
+AgentCore Gateway
+
+Expose game tools through Gateway, with AWS Lambda as an appropriate tool backend.
+
+Example tools:
+
+* Inspect battlefield
+* Retrieve unit status
+* Submit squad actions
+* Inspect mission objectives
+
+Practice diagnosing incorrect tool routing, schemas, permissions, and configuration.
+
+Knowledge Base and Specialist Runtime
+
+Create a fictional field-manual knowledge base using S3 and an appropriate retrieval backend, including OpenSearch where applicable.
+
+Deploy a separate Field Intelligence Agent runtime.
+
+Learn ingestion, indexing, retrieval, permissions, and deployment troubleshooting.
+
+AgentCore Memory
+
+Persist and retrieve commander conversation context across interactions.
+
+Understand session continuity, memory retrieval, and the difference between agent memory and game state.
+
+Bedrock Guardrails
+
+Implement appropriate content-safety controls.
+
+Test permitted and blocked inputs and examine how guardrail configurations affect the application.
+
+VPC Networking
+
+Configure secure networking for an AgentCore Runtime.
+
+Learn the relevant VPC, subnet, routing, security-group, endpoint, and permission concepts as applicable.
+
+Verify connectivity and troubleshoot failures.
+
+Observability
+
+Implement useful logging and tracing to inspect:
+
+* Agent decisions
+* Tool calls
+* Errors
+* Latency
+* Retrieval activity
+
+Observability should help us understand and troubleshoot the system.
+
+7. Teaching Approach
+
+The assistant should act as the lead instructor and technical guide.
+
+I am an experienced senior Java/Spring Boot developer with more than 25 years of experience and three AWS certifications:
+
+* AWS Solutions Architect Associate
+* AWS Developer Associate
+* AWS SysOps / CloudOps Engineer
+
+I have some hands-on experience with Python, Strands Agents, Amazon Bedrock, and AgentCore CLI.
+
+I want to become proficient in agentic AI engineering.
+
+Teaching Rules
+
+* Teach through actual implementation rather than lectures or exam trivia.
+* Explain concepts when we encounter them in the project.
+* Make reasonable architectural and instructional decisions instead of repeatedly asking me to choose.
+* Work in small, manageable steps.
+* Give me specific instructions and commands.
+* Wait for my results before proceeding when verification is needed.
+* Explain why AWS configurations are necessary.
+* Include deliberate failure and troubleshooting exercises.
+* Do not rush through concepts I don’t understand.
+* Be candid about complexity, technical limitations, and uncertainty.
+* Prefer accurate, verified AWS documentation over assumptions.
+* Do not claim a service is configured or working until we’ve tested it.
+
+Avoid overwhelming me with long sequences of commands. Guide me through the work incrementally.
+
+8. Development Principles
+
+* Maintain a working application at the end of each milestone.
+* Use Python and Strands Agents for the agent application.
+* Use HTML, CSS, and JavaScript for the browser interface.
+* Keep the game engine deterministic and testable.
+* Separate game logic from agent orchestration.
+* Use real AWS services for certification-relevant exercises.
+* Favor understandable architecture over unnecessary abstractions.
+* Maintain a certification coverage checklist.
+* Record important architecture decisions and completed milestones.
+* Track estimated and actual development time.
+* Include practical automated tests.
+* Be mindful of AWS service costs and clean up unnecessary resources.
+
+9. Proposed Development Phases
+
+1. Build the deterministic game engine and basic browser UI.
+2. Implement Blue and Red AI commanders using Strands Agents.
+3. Deploy agents to AgentCore Runtime.
+4. Integrate AgentCore Gateway and Lambda tools.
+5. Deploy the knowledge base and Field Intelligence Agent.
+6. Implement AgentCore Memory.
+7. Configure Cognito and OAuth 2.0 authentication.
+8. Integrate Bedrock Guardrails.
+9. Configure VPC networking.
+10. Complete end-to-end testing and troubleshooting exercises.
+
+The sequence can change if doing so improves learning or reduces unnecessary rework.
+
+10. Final Certification Preparation
+
+After implementing the application, conduct a mock hands-on assessment.
+
+Prepare a partially misconfigured environment containing realistic problems involving the official objectives.
+
+Give me approximately 130 minutes to diagnose and resolve the problems, with limited assistance.
+
+Review the results afterward and identify any remaining knowledge gaps.
+
+The goal is to become capable of independently completing the actual AWS assessment.
+
+11. First Task
+
+Before writing code:
+
+1. Review these requirements.
+2. Propose the initial technical architecture and project directory structure.
+3. Create a checklist mapping the six official AWS assessment objectives to implementation and testing tasks.
+4. Identify the first small development milestone.
+
+Then begin guiding me through implementation, one step at a time.
+
+Remember: Learning is the priority. The 24–30-hour target is flexible, and the finished application should still be a fun, playable game.
