@@ -100,6 +100,7 @@
     let selectedId = null;
     let mode = "move";
     let pending = false;
+    let polling = false;
 
     function renderLog(entries, listId, emptyId) {
       byId(emptyId).hidden = entries.length > 0;
@@ -232,9 +233,31 @@
     }
 
     async function readBoard() {
-      const response = await fetch("/api/game");
+      const response = await fetch("/api/game", { cache: "no-store" });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return response.json();
+    }
+
+    async function syncBoard() {
+      if (pending || polling) return;
+      const previous = game;
+      polling = true;
+
+      try {
+        const latest = await readBoard();
+        if (pending || game !== previous) return;
+        if (previous?.match_id === latest.match_id && previous.revision >= latest.revision) return;
+
+        game = latest;
+        selectedId = null;
+        mode = "move";
+        byId("feedback").textContent = "";
+        render();
+      } catch {
+        // Keep the last board on screen and retry on the next poll.
+      } finally {
+        polling = false;
+      }
     }
 
     async function submit(path, method, data = {}, focusSquare) {
@@ -296,6 +319,7 @@
       byId("turn-status").textContent = "Board unavailable";
       byId("feedback").textContent = error.message;
     }
+    setInterval(syncBoard, 1000);
   </script>
 </body>
 </html>
