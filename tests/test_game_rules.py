@@ -54,19 +54,23 @@ class GameRulesTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "game is over"):
             end_turn(finished)
 
-    def test_hills_and_forests_absorb_one_hit_per_occupation(self):
+    def test_hills_and_forests_absorb_one_hit_each_turn_without_moving(self):
         for terrain in ("hill", "forest"):
             with self.subTest(terrain=terrain):
                 blue = Unit("blue-1", "blue", 3, 2)
+                ally = Unit("blue-2", "blue", 2, 3)
                 red = Unit("red-1", "red", 3, 3)
-                state = GameState((blue, red), board=board_with((3, 3, terrain)))
+                state = GameState((blue, red, ally), board=board_with((3, 3, terrain)))
                 first = attack_unit(state, blue.unit_id, red.unit_id)
                 self.assertEqual(first.units[1].health, red.health)
                 self.assertTrue(first.units[1].cover_spent)
-                second = attack_unit(end_turn(end_turn(first)), blue.unit_id, red.unit_id)
+                second = attack_unit(first, ally.unit_id, red.unit_id)
                 self.assertEqual(second.units[1].health, red.health - 1)
-                moved = move_unit(end_turn(second), red.unit_id, 3, 4)
-                self.assertFalse(moved.units[1].cover_spent)
+                next_turn = end_turn(second)
+                self.assertFalse(next_turn.units[1].cover_spent)
+                third = attack_unit(end_turn(next_turn), blue.unit_id, red.unit_id)
+                self.assertEqual(third.units[1].health, second.units[1].health)
+                self.assertTrue(third.units[1].cover_spent)
 
     def test_hill_extends_vision_in_fog(self):
         unit = Unit("blue-3", "blue", 3, 2)

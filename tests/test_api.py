@@ -149,6 +149,31 @@ class GameApiTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(status, 200)
         self.assertEqual(attacked["units"][2]["health"], 2)
+        self.assertEqual(attacked["attack_impact"], {
+            "revision": attacked["revision"], "row": 3, "column": 3, "blocked": False,
+        })
+
+    async def test_attack_impact_distinguishes_blocked_hits_and_survives_defeat(self):
+        self.game = GameState((
+            Unit("blue-1", "blue", 2, 2),
+            Unit("blue-2", "blue", 3, 2),
+            Unit("red-1", "red", 3, 3, health=1, defending=True),
+        ))
+        attack = {"action": "attack", "unit_id": "blue-1", "target_id": "red-1"}
+        status, blocked = await self.command("POST", "/api/actions", attack)
+        self.assertEqual(status, 200)
+        self.assertTrue(blocked["attack_impact"]["blocked"])
+
+        status, defeated = await self.command("POST", "/api/actions", {**attack, "unit_id": "blue-2"})
+        self.assertEqual(status, 200)
+        self.assertNotIn("red-1", [unit["unit_id"] for unit in defeated["units"]])
+        self.assertEqual(defeated["attack_impact"], {
+            "revision": defeated["revision"], "row": 3, "column": 3, "blocked": False,
+        })
+        self.assertEqual(await self.request("GET", "/api/game"), (200, defeated))
+        status, reset = await self.command("POST", "/api/game/reset")
+        self.assertEqual(status, 200)
+        self.assertIsNone(reset["attack_impact"])
 
     async def test_medic_heals_ally_through_action_endpoint(self):
         self.game = GameState((
@@ -163,6 +188,17 @@ class GameApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(game["units"][0]["movement_points"], 2)
         self.assertEqual(game["units"][1]["health"], 3)
         self.assertEqual(game["acted_units"], ["blue-6"])
+
+    async def test_medic_heals_itself_through_action_endpoint(self):
+        medic = Unit("blue-6", "blue", 1, 1, health=2, unit_type=UnitType.MEDIC)
+        self.game = GameState((medic,))
+        status, game = await self.command(
+            "POST", "/api/actions",
+            {"action": "heal", "unit_id": medic.unit_id, "target_id": medic.unit_id},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(game["units"][0]["health"], 3)
+        self.assertEqual(game["acted_units"], [medic.unit_id])
 
     async def test_infantry_can_move_two_diagonal_steps_or_detour_around_mud(self):
         unit = Unit("blue-1", "blue", 2, 1)

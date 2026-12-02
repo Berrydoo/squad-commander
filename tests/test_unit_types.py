@@ -80,6 +80,41 @@ class UnitTypeTests(unittest.TestCase):
         self.assertEqual(defeated.units[1].health, 0)
         self.assertEqual(defeated.winner, "blue")
 
+    def test_heavy_deals_one_damage_through_hill_or_forest_cover(self):
+        heavy = Unit("red-4", "red", 1, 1, unit_type=UnitType.HEAVY)
+        for terrain in ("hill", "forest"):
+            for health in (3, 1):
+                with self.subTest(terrain=terrain, health=health):
+                    defender = Unit("blue-3", "blue", 2, 2, health=health)
+                    state = GameState(
+                        (heavy, defender), active_squad="red", board=board_with((2, 2, terrain)),
+                    )
+
+                    hit = attack_unit(state, heavy.unit_id, defender.unit_id)
+
+                    self.assertEqual(hit.units[1].health, health - 1)
+                    self.assertTrue(hit.units[1].cover_spent)
+                    self.assertIn(f"{terrain} cover absorbed 1 damage", hit.events[-1])
+                    self.assertEqual(hit.winner, "red" if health == 1 else None)
+
+    def test_heavy_damages_a_fortified_scout_even_on_a_hill(self):
+        heavy = Unit("blue-4", "blue", 1, 1, unit_type=UnitType.HEAVY)
+        scout = Unit("red-5", "red", 2, 2, unit_type=UnitType.SCOUT)
+        for terrain in ("land", "hill"):
+            with self.subTest(terrain=terrain):
+                state = GameState(
+                    (heavy, scout), active_squad="red", board=board_with((2, 2, terrain)),
+                )
+                fortified = end_turn(defend_unit(state, scout.unit_id))
+                self.assertEqual(fortified.units[1].health, 2)
+                self.assertTrue(fortified.units[1].defending)
+
+                hit = attack_unit(fortified, heavy.unit_id, scout.unit_id)
+
+                self.assertEqual(hit.units[1].health, 1)
+                self.assertFalse(hit.units[1].defending)
+                self.assertFalse(hit.units[1].cover_spent)
+
     def test_medic_heals_one_adjacent_ally_and_spends_its_action(self):
         medic = Unit("blue-6", "blue", 1, 1, unit_type=UnitType.MEDIC)
         ally = Unit("blue-1", "blue", 2, 2, health=1)
@@ -91,12 +126,22 @@ class UnitTypeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "already acted"):
             heal_unit(healed, medic.unit_id, ally.unit_id)
 
+    def test_wounded_medic_can_heal_itself_once_per_turn(self):
+        medic = Unit("blue-6", "blue", 1, 1, health=1, unit_type=UnitType.MEDIC)
+        state = GameState((medic,))
+
+        healed = heal_unit(state, medic.unit_id, medic.unit_id)
+
+        self.assertEqual(healed.units[0].health, 2)
+        self.assertEqual(healed.acted_units, (medic.unit_id,))
+        with self.assertRaisesRegex(ValueError, "already acted"):
+            heal_unit(healed, medic.unit_id, medic.unit_id)
+
     def test_heal_rejects_unsupported_actors_and_targets(self):
         medic = Unit("blue-6", "blue", 1, 1, health=1, unit_type=UnitType.MEDIC)
         ally = Unit("blue-1", "blue", 2, 2)
         cases = (
             (ally, ally.unit_id, medic.unit_id, "Only medics"),
-            (ally, medic.unit_id, medic.unit_id, "adjacent ally"),
             (ally, medic.unit_id, ally.unit_id, "full health"),
             (replace(ally, row=4, health=2), medic.unit_id, ally.unit_id, "adjacent ally"),
             (replace(ally, health=0), medic.unit_id, ally.unit_id, "ally still in play"),
@@ -105,6 +150,9 @@ class UnitTypeTests(unittest.TestCase):
         for target, actor_id, target_id, error in cases:
             with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
                 heal_unit(GameState((medic, target)), actor_id, target_id)
+        full_health_medic = replace(medic, health=medic.max_health)
+        with self.assertRaisesRegex(ValueError, "full health"):
+            heal_unit(GameState((full_health_medic,)), medic.unit_id, medic.unit_id)
 
     def test_reinforcement_keeps_its_unit_type(self):
         state = initial_state()

@@ -54,18 +54,23 @@ def attack_unit(state: GameState, unit_id: str, target_id: str) -> GameState:
 
     terrain = terrain_at(state.board, target.row, target.column)
     has_cover = terrain in COVER_TERRAIN and not target.cover_spent
+    updated_target = target
+    protection = None
     if target.defending:
-        damage = actor.attack_damage - 1
-        updated_target = replace(target, health=max(0, target.health - damage), defending=False)
-        message = f"{target_id}'s fortification absorbed 1 damage."
-        if damage:
-            message = f"{message} {hit_message(unit_id, updated_target)}"
+        updated_target = replace(target, defending=False)
+        protection = "fortification"
     elif has_cover:
         updated_target = replace(target, cover_spent=True)
-        message = f"{target_id}'s {terrain} cover absorbed the hit."
-    else:
-        updated_target = replace(target, health=max(0, target.health - actor.attack_damage))
-        message = hit_message(unit_id, updated_target)
+        protection = f"{terrain} cover"
+
+    damage = actor.attack_damage - (1 if protection else 0)
+    messages = []
+    if protection:
+        messages.append(f"{target_id}'s {protection} absorbed 1 damage.")
+    if damage:
+        updated_target = replace(updated_target, health=max(0, target.health - damage))
+        messages.append(hit_message(unit_id, updated_target))
+    message = " ".join(messages)
     updated = finish_action(state, actor, message, updated_target)
     if any(unit.squad == target.squad and unit.health > 0 for unit in updated.units):
         return updated
@@ -85,8 +90,8 @@ def heal_unit(state: GameState, unit_id: str, target_id: str) -> GameState:
     target = find_unit(state, target_id)
     if target.squad != medic.squad or target.health == 0:
         raise ValueError("Choose an ally still in play.")
-    if square_distance(medic, target.row, target.column) != 1:
-        raise ValueError("Healing requires an adjacent ally.")
+    if target_id != unit_id and square_distance(medic, target.row, target.column) != 1:
+        raise ValueError("A medic can heal itself or an adjacent ally.")
     if target.health >= target.max_health:
         raise ValueError(f"{target_id} is already at full health.")
 

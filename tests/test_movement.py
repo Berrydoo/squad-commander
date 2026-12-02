@@ -1,7 +1,7 @@
 import unittest
 
 from squad_commander.engine.movement import move_unit
-from squad_commander.engine.state import GameState, Unit, starting_units
+from squad_commander.engine.state import GameState, Unit, UnitType, starting_units
 
 from tests.terrain_fixtures import board_with
 
@@ -65,7 +65,7 @@ class TestMoveUnit(unittest.TestCase):
         self.assertEqual(updated.units[1], ally)
         self.assertEqual(updated.acted_units, (actor.unit_id,))
 
-    def test_diagonal_corner_is_closed_only_if_both_sides_block_travel(self):
+    def test_diagonal_corner_is_closed_by_an_enemy_and_water(self):
         blue = Unit("blue-1", "blue", 1, 1)
         board = board_with((2, 1, "water"))
         ally = GameState((blue, Unit("blue-2", "blue", 1, 2)), board=board)
@@ -74,6 +74,15 @@ class TestMoveUnit(unittest.TestCase):
         enemy = GameState((blue, Unit("red-1", "red", 1, 2)), board=board)
         with self.assertRaisesRegex(ValueError, "No open route"):
             move_unit(enemy, blue.unit_id, 2, 2)
+
+    def test_scout_can_move_diagonally_between_two_water_tiles(self):
+        scout = Unit("blue-5", "blue", 5, 1, unit_type=UnitType.SCOUT)
+        board = board_with((4, 1, "water"), (5, 2, "water"), (5, 3, "water"), (4, 3, "forest"))
+        state = GameState((scout,), board=board)
+        for destination in ((4, 2), (4, 3)):
+            with self.subTest(destination=destination):
+                moved = move_unit(state, scout.unit_id, *destination).units[0]
+                self.assertEqual((moved.row, moved.column), destination)
 
     def test_entering_mud_diagonally_uses_the_whole_move(self):
         unit = Unit("blue-1", "blue", 1, 1)

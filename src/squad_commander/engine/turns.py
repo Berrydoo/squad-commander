@@ -29,8 +29,13 @@ def end_turn(state: GameState) -> GameState:
     require_playable(state)
     next_squad = "red" if state.active_squad == "blue" else "blue"
     units = tuple(
-        replace(unit, defending=False, scouting=False)
-        if unit.squad == next_squad and (unit.defending or unit.scouting)
+        replace(
+            unit,
+            cover_spent=False,
+            defending=unit.defending and unit.squad != next_squad,
+            scouting=unit.scouting and unit.squad != next_squad,
+        )
+        if unit.cover_spent or (unit.squad == next_squad and (unit.defending or unit.scouting))
         else unit
         for unit in state.units
     )

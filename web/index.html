@@ -29,7 +29,10 @@
           </div>
           <button id="end-turn" type="button" disabled>End turn</button>
         </div>
-        <div id="board" role="group" aria-label="Game board"></div>
+        <div class="board-frame">
+          <div id="board" role="group" aria-label="Game board"></div>
+          <div id="board-impact" aria-hidden="true"></div>
+        </div>
         <div class="legend" aria-label="Terrain legend">
           <span><i class="swatch land"></i>Land</span>
           <span><i class="swatch water"></i>Water</span>
@@ -39,14 +42,14 @@
         </div>
         <details>
           <summary>Game rules</summary>
-          <p>Each unit can act once per turn. Each step can be horizontal, vertical, or diagonal. Select your destination and the game checks for a route within your unit’s movement allowance. An infantry unit can take two diagonal steps in the same direction, or take one diagonal step around mud and another back to its original row. A step into mud costs two movement points, or one for a heavy. You can pass through allies, but must end on an empty square. Water and enemies block routes, including diagonals between two blocked squares. Attack an adjacent opponent in any direction, or defend to absorb 1 damage from the next hit before your squad’s next turn.</p>
-          <p>A hill or forest absorbs the first hit a unit takes while occupying that square. Take the opposing squad out of play to win.</p>
+          <p>Each unit can act once per turn. Each step can be horizontal, vertical, or diagonal. Select your destination and the game checks for a route within your unit’s movement allowance. An infantry unit can take two diagonal steps in the same direction, or take one diagonal step around mud and another back to its original row. A step into mud costs two movement points, or one for a heavy. You can pass through allies, but must end on an empty square. Water and enemies block entry into their squares. You can move diagonally between two water squares. An enemy on one side blocks that diagonal if water or another enemy blocks the other side. Attack an adjacent opponent in any direction, or defend to absorb 1 damage from the next hit before your squad’s next turn.</p>
+          <p>▣ marks fortification. ◇ marks hill or forest cover. Each absorbs 1 damage from the next hit, so a heavy still deals 1 damage. Cover refreshes each turn even if the unit stays put. If both apply, the next hit uses fortification first. Take the opposing squad out of play to win.</p>
           <h3>Unit types</h3>
           <p>Each squad starts with three infantry, one heavy, one scout, and one medic. Blue deploys randomly in the left two columns and Red in the right two.</p>
           <ul class="condition-rules">
             <li><strong>Infantry (I).</strong> Has 3 HP, moves up to two squares, and deals one damage.</li>
             <li><strong>Scout (S).</strong> Has 2 HP, moves up to three squares, and always sees three squares in fog, even with radio interference. Attacks and defends normally.</li>
-            <li><strong>Medic (M).</strong> Has 3 HP, moves up to two squares, and deals one damage. As its action, it can restore one health to a wounded, adjacent ally, including diagonally.</li>
+            <li><strong>Medic (M).</strong> Has 3 HP, moves up to two squares, and deals one damage. As its action, it can restore one health to itself or a wounded ally on an adjacent square, including diagonally.</li>
             <li><strong>Heavy (H).</strong> Has 4 HP, moves one square, and deals two damage. A fortified target still takes 1 damage from a heavy attack.</li>
           </ul>
           <h3>Game Master toggles</h3>
@@ -87,6 +90,7 @@
   <script type="module">
     const byId = id => document.getElementById(id);
     const board = byId("board");
+    const impactLayer = byId("board-impact");
     const conditionButtons = [...document.querySelectorAll("[data-condition]")];
     const squadName = squad => squad === "blue" ? "Blue" : "Red";
     const unitTypes = {
@@ -96,6 +100,7 @@
       heavy: { name: "Heavy", letter: "H" }
     };
     let game = null;
+    let renderedGame = null;
     let displayedWinner = null;
     let selectedId = null;
     let mode = "move";
@@ -113,6 +118,12 @@
 
     function render(focusSquare) {
       const size = game.board_size;
+      const impact = game.attack_impact;
+      const sameMatch = renderedGame?.match_id === game.match_id;
+      const impactSquare = sameMatch && impact?.revision > renderedGame.revision
+        ? impact.row * size + impact.column : null;
+      if (!sameMatch || !impact) impactLayer.replaceChildren();
+      renderedGame = game;
       const finished = Boolean(game.winner);
       const celebrateVictory = finished && game.winner !== displayedWinner;
       displayedWinner = game.winner;
@@ -134,7 +145,7 @@
       const instruction = {
         move: `Choose a destination within ${moveLimit === 1 ? "1 step" : `${moveLimit} steps`}.`,
         attack: `Choose an adjacent opponent. Damage: ${selected?.attack_damage}.`,
-        heal: "Choose an adjacent wounded ally."
+        heal: "Choose this medic or an adjacent wounded ally."
       };
       byId("selection").textContent = selected
         ? `${selected.unit_id} · ${unitTypes[selected.unit_type].name} · ${instruction[mode]}`
@@ -143,7 +154,7 @@
       for (const id of ["move", "attack", "defend"]) {
         byId(id).disabled = !canAct;
       }
-      byId("scout").disabled = !canAct || selected.unit_type === "scout" || game.conditions.radio_interference;
+      byId("scout").disabled = !canAct || selected.unit_type === "scout";
       byId("heal").disabled = !canAct || selected.unit_type !== "medic";
       for (const id of ["move", "attack", "heal"]) {
         byId(id).setAttribute("aria-pressed", String(mode === id));
@@ -171,6 +182,7 @@
         const cell = document.createElement("button");
         cell.type = "button";
         cell.className = `cell ${terrain}${visible ? "" : " fogged"}`;
+        if (square === impactSquare && !impact.blocked) cell.classList.add("impact-hit");
         cell.dataset.square = square;
         cell.disabled = finished || pending;
         const coverAvailable = unit && ["hill", "forest"].includes(terrain) && !unit.cover_spent;
@@ -192,7 +204,7 @@
           const type = document.createElement("small");
           type.textContent = unitTypes[unit.unit_type].letter;
           const health = document.createElement("small");
-          health.textContent = `${unit.health}/${unit.max_health}${unit.defending || coverAvailable ? " ▣" : ""}`;
+          health.textContent = `${unit.health}/${unit.max_health}${unit.defending ? " ▣" : ""}${coverAvailable ? " ◇" : ""}`;
           marker.append(id, type, health);
           cell.append(marker);
         }
@@ -200,13 +212,22 @@
         cells.push(cell);
       }
       board.replaceChildren(...cells);
+      if (impactSquare !== null) {
+        impactLayer.style.gridTemplateColumns = board.style.gridTemplateColumns;
+        impactLayer.style.gridTemplateRows = `repeat(${size}, minmax(0, 1fr))`;
+        const flash = document.createElement("span");
+        flash.className = impact.blocked ? "impact-flash blocked" : "impact-flash";
+        flash.style.gridArea = `${impact.row + 1} / ${impact.column + 1}`;
+        flash.addEventListener("animationend", () => flash.remove(), { once: true });
+        impactLayer.replaceChildren(flash);
+      }
       if (focus !== undefined) board.children[focus]?.focus();
     }
 
     function clickSquare(unit, row, column, square) {
       if (selectedId && mode === "heal") {
-        if (!unit || unit.squad !== game.active_squad || unit.unit_id === selectedId) {
-          byId("feedback").textContent = "Choose an adjacent wounded ally.";
+        if (!unit || unit.squad !== game.active_squad) {
+          byId("feedback").textContent = "Choose this medic or an adjacent wounded ally.";
           return;
         }
         submit("/api/actions", "POST", { action: "heal", unit_id: selectedId, target_id: unit.unit_id }, square);

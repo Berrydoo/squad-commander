@@ -21,8 +21,8 @@ def main() -> None:
 
     commander(
         "Call read_board. Choose one entry from adjacent_moves and call "
-        "move_blue_unit once. If there is no move or the move fails, report "
-        "what happened and stop. If it succeeds, call end_blue_turn once "
+        "move_blue_unit for each unit. If there is no move or the move fails, report "
+        "what happened and stop. when it cant move any more units, call end_blue_turn once "
         "using the match_id and revision returned by move_blue_unit. "
         "Report whether the turn passed to Red."
     )

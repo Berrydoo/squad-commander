@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt
 
 from squad_commander.engine.actions import (
-    attack_unit, defend_unit, heal_unit, scout_unit, visible_squares,
+    attack_unit, defend_unit, find_unit, heal_unit, scout_unit, visible_squares,
 )
 from squad_commander.engine.movement import move_unit
 from squad_commander.engine.scenario import set_condition
@@ -24,10 +24,19 @@ WEB_DIR = Path(__file__).resolve().parents[3] / "web"
 
 
 @dataclass(frozen=True)
+class AttackImpact:
+    revision: int
+    row: int
+    column: int
+    blocked: bool
+
+
+@dataclass(frozen=True)
 class Match:
     match_id: UUID
     revision: int
     game: GameState
+    attack_impact: AttackImpact | None = None
 
 
 class MatchRequest(BaseModel):
@@ -56,9 +65,11 @@ class ConditionRequest(MatchRequest):
 def game_payload(match: Match) -> dict:
     state = match.game
     visible = visible_squares(state)
+    impact = match.attack_impact
     return {
         "match_id": match.match_id,
         "revision": match.revision,
+        "attack_impact": asdict(impact) if impact and (impact.row, impact.column) in visible else None,
         "board_size": BOARD_SIZE,
         "max_health": MAX_HEALTH,
         "turn": state.turn,
@@ -97,6 +108,7 @@ def create_app(seed: int | None = None) -> FastAPI:
 
     def update_game(
         change: Callable[[GameState], GameState], request: MatchRequest, *, new_match: bool = False,
+        attack_target_id: str | None = None,
     ) -> dict:
         with game_lock:
             current = app.state.match
@@ -110,7 +122,13 @@ def create_app(seed: int | None = None) -> FastAPI:
             if new_match:
                 current = Match(uuid4(), 0, updated)
             elif updated is not current.game:
-                current = replace(current, revision=current.revision + 1, game=updated)
+                revision = current.revision + 1
+                impact = current.attack_impact
+                if attack_target_id is not None:
+                    before = find_unit(current.game, attack_target_id)
+                    after = find_unit(updated, attack_target_id)
+                    impact = AttackImpact(revision, after.row, after.column, before.health == after.health)
+                current = replace(current, revision=revision, game=updated, attack_impact=impact)
             app.state.match = current
 
         return game_payload(current)
@@ -143,6 +161,7 @@ def create_app(seed: int | None = None) -> FastAPI:
             return update_game(
                 lambda state: action(state, command.unit_id, command.target_id),
                 command,
+                attack_target_id=command.target_id if command.action == "attack" else None,
             )
         action = defend_unit if command.action == "defend" else scout_unit
         return update_game(lambda state: action(state, command.unit_id), command)

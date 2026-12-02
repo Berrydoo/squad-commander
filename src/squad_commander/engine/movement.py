@@ -14,9 +14,9 @@ def is_blocked_corner(board: Board, start: Square, end: Square, enemy_squares: s
     next_row, next_column = end
     if row == next_row or column == next_column:
         return False
-    return not (
-        can_cross(board, (row, next_column), enemy_squares)
-        or can_cross(board, (next_row, column), enemy_squares)
+    sides = ((row, next_column), (next_row, column))
+    return any(side in enemy_squares for side in sides) and not any(
+        can_cross(board, side, enemy_squares) for side in sides
     )
 
 
