@@ -200,6 +200,27 @@ class GameApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(game["units"][0]["health"], 3)
         self.assertEqual(game["acted_units"], [medic.unit_id])
 
+    async def test_same_unit_can_move_then_attack_through_api(self):
+        self.game = GameState((
+            Unit("blue-1", "blue", 1, 1), Unit("red-1", "red", 3, 3),
+        ))
+        status, moved = await self.command(
+            "POST", "/api/moves", {"unit_id": "blue-1", "row": 2, "column": 2},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(moved["moved_only_units"], ["blue-1"])
+
+        status, attacked = await self.request(
+            "POST", "/api/actions", {
+                **self.match_version(moved), "action": "attack",
+                "unit_id": "blue-1", "target_id": "red-1",
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(attacked["turn"], moved["turn"])
+        self.assertEqual(attacked["units"][1]["health"], 2)
+        self.assertEqual(attacked["moved_only_units"], [])
+
     async def test_infantry_can_move_two_diagonal_steps_or_detour_around_mud(self):
         unit = Unit("blue-1", "blue", 2, 1)
         cases = (

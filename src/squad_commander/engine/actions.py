@@ -16,14 +16,14 @@ def find_unit(state: GameState, unit_id: str) -> Unit:
     raise ValueError(f"Unit with ID {unit_id} not found in the current state.")
 
 
-def unit_for_action(state: GameState, unit_id: str) -> Unit:
+def unit_for_action(state: GameState, unit_id: str, *, attack: bool = False) -> Unit:
     require_playable(state)
     unit = find_unit(state, unit_id)
     if unit.squad != state.active_squad:
         raise ValueError(f"It is {state.active_squad.title()}'s turn.")
     if unit.health == 0:
         raise ValueError(f"{unit_id} is out of play.")
-    if unit_id in state.acted_units:
+    if unit_id in state.acted_units and not (attack and unit_id in state.moved_only_units):
         raise ValueError(f"{unit_id} has already acted this turn.")
     return unit
 
@@ -33,19 +33,28 @@ def square_distance(unit: Unit, row: int, column: int) -> int:
 
 
 def finish_action(
-    state: GameState, actor: Unit, message: str, *updated_units: Unit
+    state: GameState, actor: Unit, message: str, *updated_units: Unit, moved: bool = False,
 ) -> GameState:
     updates = {unit.unit_id: unit for unit in updated_units}
+    acted_units = state.acted_units
+    if actor.unit_id not in acted_units:
+        acted_units = (*acted_units, actor.unit_id)
+    moved_only_units = state.moved_only_units
+    if moved:
+        moved_only_units = (*moved_only_units, actor.unit_id)
+    elif actor.unit_id in moved_only_units:
+        moved_only_units = tuple(unit_id for unit_id in moved_only_units if unit_id != actor.unit_id)
     updated = replace(
         state,
         units=tuple(updates.get(unit.unit_id, unit) for unit in state.units),
-        acted_units=(*state.acted_units, actor.unit_id),
+        acted_units=acted_units,
+        moved_only_units=moved_only_units,
     )
     return record_event(updated, message)
 
 
 def attack_unit(state: GameState, unit_id: str, target_id: str) -> GameState:
-    actor = unit_for_action(state, unit_id)
+    actor = unit_for_action(state, unit_id, attack=True)
     target = find_unit(state, target_id)
     if target.squad == actor.squad or target.health == 0:
         raise ValueError("Choose an opposing unit still in play.")

@@ -41,6 +41,6 @@ def end_turn(state: GameState) -> GameState:
     )
     updated = replace(
         state, turn=state.turn + 1, active_squad=next_squad, units=units,
-        acted_units=(),
+        acted_units=(), moved_only_units=(),
     )
     return reinforce(record_event(updated, f"Turn {updated.turn}. {next_squad.title()} to move."))

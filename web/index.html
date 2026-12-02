@@ -42,7 +42,7 @@
         </div>
         <details>
           <summary>Game rules</summary>
-          <p>Each unit can act once per turn. Each step can be horizontal, vertical, or diagonal. Select your destination and the game checks for a route within your unit’s movement allowance. An infantry unit can take two diagonal steps in the same direction, or take one diagonal step around mud and another back to its original row. A step into mud costs two movement points, or one for a heavy. You can pass through allies, but must end on an empty square. Water and enemies block entry into their squares. You can move diagonally between two water squares. An enemy on one side blocks that diagonal if water or another enemy blocks the other side. Attack an adjacent opponent in any direction, or defend to absorb 1 damage from the next hit before your squad’s next turn.</p>
+          <p>Each unit can move once, attack once, or move and then attack. Defend, Scout area, and Heal each use the unit’s entire turn. Each step can be horizontal, vertical, or diagonal. Select your destination and the game checks for a route within your unit’s movement allowance. An infantry unit can take two diagonal steps in the same direction, or take one diagonal step around mud and another back to its original row. A step into mud costs two movement points, or one for a heavy. You can pass through allies, but must end on an empty square. Water and enemies block entry into their squares. You can move diagonally between two water squares. An enemy on one side blocks that diagonal if water or another enemy blocks the other side. Attack an adjacent opponent in any direction, or defend to absorb 1 damage from the next hit before your squad’s next turn.</p>
           <p>▣ marks fortification. ◇ marks hill or forest cover. Each absorbs 1 damage from the next hit, so a heavy still deals 1 damage. Cover refreshes each turn even if the unit stays put. If both apply, the next hit uses fortification first. Take the opposing squad out of play to win.</p>
           <h3>Unit types</h3>
           <p>Each squad starts with three infantry, one heavy, one scout, and one medic. Blue deploys randomly in the left two columns and Red in the right two.</p>
@@ -129,9 +129,17 @@
       displayedWinner = game.winner;
       const selected = game.units.find(unit => unit.unit_id === selectedId);
       const used = new Set(game.acted_units);
-      const turnExhausted = !finished && !game.units.some(
+      const movedOnly = new Set(game.moved_only_units);
+      const allUnitsActed = !finished && !game.units.some(
         unit => unit.squad === game.active_squad && !used.has(unit.unit_id)
       );
+      const canStillAttack = allUnitsActed && game.units.some(unit =>
+        movedOnly.has(unit.unit_id) && game.units.some(target =>
+          target.squad !== unit.squad &&
+          Math.max(Math.abs(target.row - unit.row), Math.abs(target.column - unit.column)) === 1
+        )
+      );
+      const turnExhausted = allUnitsActed && !canStillAttack;
       const units = new Map(game.units.map(unit => [unit.row * size + unit.column, unit]));
       const active = document.activeElement.dataset?.square;
       const focus = focusSquare ?? active;
@@ -151,16 +159,18 @@
         ? `${selected.unit_id} · ${unitTypes[selected.unit_type].name} · ${instruction[mode]}`
         : turnExhausted ? "" : "Select a unit from the active squad.";
       const canAct = Boolean(selected) && !finished && !pending;
-      for (const id of ["move", "attack", "defend"]) {
-        byId(id).disabled = !canAct;
-      }
-      byId("scout").disabled = !canAct || selected.unit_type === "scout";
-      byId("heal").disabled = !canAct || selected.unit_type !== "medic";
+      const canTakeFullAction = canAct && !used.has(selectedId);
+      byId("move").disabled = !canTakeFullAction;
+      byId("attack").disabled = !canAct || (!canTakeFullAction && !movedOnly.has(selectedId));
+      byId("defend").disabled = !canTakeFullAction;
+      byId("scout").disabled = !canTakeFullAction || selected.unit_type === "scout";
+      byId("heal").disabled = !canTakeFullAction || selected.unit_type !== "medic";
       for (const id of ["move", "attack", "heal"]) {
         byId(id).setAttribute("aria-pressed", String(mode === id));
       }
       const turnNotice = byId("turn-notice");
-      const notice = turnExhausted ? "No more moves this turn." : "";
+      const notice = turnExhausted ? "No more moves this turn."
+        : canStillAttack ? "No more movement this turn. Attacks are still available." : "";
       if (turnNotice.textContent !== notice) turnNotice.textContent = notice;
       byId("end-turn").disabled = finished || pending;
       byId("reset").disabled = pending;
@@ -186,15 +196,18 @@
         cell.dataset.square = square;
         cell.disabled = finished || pending;
         const coverAvailable = unit && ["hill", "forest"].includes(terrain) && !unit.cover_spent;
+        const hasMoved = movedOnly.has(unit?.unit_id);
+        const hasFinished = used.has(unit?.unit_id) && !hasMoved;
+        const actionStatus = hasMoved ? ", moved, can still attack" : hasFinished ? ", already acted" : "";
         const contents = unit
-          ? `${unit.unit_id}, ${unitTypes[unit.unit_type].name}, ${unit.health} of ${unit.max_health} health${unit.defending ? ", defending" : ""}${coverAvailable ? ", in cover" : ""}${used.has(unit.unit_id) ? ", already acted" : ""}`
+          ? `${unit.unit_id}, ${unitTypes[unit.unit_type].name}, ${unit.health} of ${unit.max_health} health${unit.defending ? ", defending" : ""}${coverAvailable ? ", in cover" : ""}${actionStatus}`
           : visible ? "Empty square" : "Obscured square";
         cell.setAttribute("aria-label",
           `${contents}, ${terrain.replaceAll("_", " ")}, row ${row + 1}, column ${column + 1}`);
         if (unit) {
           cell.setAttribute("aria-pressed", String(unit.unit_id === selectedId));
           const marker = document.createElement("span");
-          marker.className = `unit ${unit.squad}${used.has(unit.unit_id) ? " acted" : ""}`;
+          marker.className = `unit ${unit.squad}${hasFinished ? " acted" : ""}`;
           if (celebrateVictory && unit.squad === game.winner) {
             marker.classList.add("celebrating");
             marker.addEventListener("animationend", () => marker.classList.remove("celebrating"), { once: true });
@@ -235,12 +248,13 @@
       }
 
       if (unit?.squad === game.active_squad) {
-        if (game.acted_units.includes(unit.unit_id)) {
+        const movedOnly = game.moved_only_units.includes(unit.unit_id);
+        if (game.acted_units.includes(unit.unit_id) && !movedOnly) {
           byId("feedback").textContent = `${unit.unit_id} has already acted this turn.`;
           return;
         }
         selectedId = selectedId === unit.unit_id ? null : unit.unit_id;
-        mode = "move";
+        mode = movedOnly ? "attack" : "move";
         byId("feedback").textContent = "";
         render(square);
       } else if (selectedId && mode === "attack" && unit) {
@@ -304,8 +318,8 @@
           throw new Error(typeof result.detail === "string" ? result.detail : `HTTP ${response.status}`);
         }
         game = result;
-        selectedId = null;
-        mode = "move";
+        selectedId = path === "/api/moves" ? data.unit_id : null;
+        mode = selectedId ? "attack" : "move";
       } catch (error) {
         byId("feedback").textContent = error.message;
       } finally {

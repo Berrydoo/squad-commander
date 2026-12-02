@@ -70,4 +70,4 @@ def move_unit(state: GameState, unit_id: str, new_row: int, new_column: int) -> 
         raise ValueError("No open route within this unit’s movement allowance.")
 
     moved = replace(unit, row=new_row, column=new_column, cover_spent=False)
-    return finish_action(state, unit, f"{unit_id} moved.", moved)
+    return finish_action(state, unit, f"{unit_id} moved.", moved, moved=True)

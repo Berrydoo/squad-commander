@@ -94,6 +94,7 @@ def game_payload(match: Match) -> dict:
         ],
         "conditions": asdict(state.conditions),
         "acted_units": state.acted_units,
+        "moved_only_units": state.moved_only_units,
         "winner": state.winner,
         "victory_reason": state.victory_reason,
         "events": state.events,

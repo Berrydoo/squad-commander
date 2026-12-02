@@ -12,7 +12,7 @@ from tests.terrain_fixtures import board_with
 
 
 class GameRulesTests(unittest.TestCase):
-    def test_only_active_squad_acts_and_each_unit_acts_once(self):
+    def test_only_active_squad_moves_and_each_unit_moves_once(self):
         start = GameState(starting_units())
         with self.assertRaisesRegex(ValueError, "Blue's turn"):
             move_unit(start, "red-1", 1, 6)
@@ -23,7 +23,30 @@ class GameRulesTests(unittest.TestCase):
             move_unit(moved, "blue-1", 1, 2)
         red_turn = end_turn(moved)
         self.assertEqual(red_turn.acted_units, ())
+        self.assertEqual(red_turn.moved_only_units, ())
         self.assertEqual(move_unit(red_turn, "red-1", 1, 6).acted_units, ("red-1",))
+
+    def test_unit_can_move_then_attack_once(self):
+        state = GameState((Unit("blue-1", "blue", 1, 1), Unit("red-1", "red", 3, 3)))
+        moved = move_unit(state, "blue-1", 2, 2)
+        self.assertEqual(moved.moved_only_units, ("blue-1",))
+        with self.assertRaisesRegex(ValueError, "already acted"):
+            defend_unit(moved, "blue-1")
+
+        attacked = attack_unit(moved, "blue-1", "red-1")
+
+        self.assertEqual(attacked.units[1].health, 2)
+        self.assertEqual(attacked.acted_units, ("blue-1",))
+        self.assertEqual(attacked.moved_only_units, ())
+        with self.assertRaisesRegex(ValueError, "already acted"):
+            attack_unit(attacked, "blue-1", "red-1")
+
+    def test_attack_without_moving_finishes_unit_turn(self):
+        state = GameState((Unit("blue-1", "blue", 2, 2), Unit("red-1", "red", 3, 3)))
+        attacked = attack_unit(state, "blue-1", "red-1")
+        self.assertEqual(attacked.units[1].health, 2)
+        with self.assertRaisesRegex(ValueError, "already acted"):
+            move_unit(attacked, "blue-1", 2, 1)
 
     def test_defend_blocks_one_adjacent_hit(self):
         start = GameState((Unit("blue-1", "blue", 3, 2), Unit("red-1", "red", 3, 3)))

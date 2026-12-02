@@ -72,6 +72,7 @@ class GameState:
     events: tuple[str, ...] = ()
     board: Board = PLAIN_BOARD
     seed: int | None = None
+    moved_only_units: tuple[str, ...] = ()
 
 
 def deployment_squares(
