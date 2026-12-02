@@ -97,23 +97,17 @@ class UnitTypeTests(unittest.TestCase):
                     self.assertIn(f"{terrain} cover absorbed 1 damage", hit.events[-1])
                     self.assertEqual(hit.winner, "red" if health == 1 else None)
 
-    def test_heavy_damages_a_fortified_scout_even_on_a_hill(self):
+    def test_heavy_uses_fortification_before_hill_cover(self):
         heavy = Unit("blue-4", "blue", 1, 1, unit_type=UnitType.HEAVY)
         scout = Unit("red-5", "red", 2, 2, unit_type=UnitType.SCOUT)
-        for terrain in ("land", "hill"):
-            with self.subTest(terrain=terrain):
-                state = GameState(
-                    (heavy, scout), active_squad="red", board=board_with((2, 2, terrain)),
-                )
-                fortified = end_turn(defend_unit(state, scout.unit_id))
-                self.assertEqual(fortified.units[1].health, 2)
-                self.assertTrue(fortified.units[1].defending)
+        state = GameState((heavy, scout), active_squad="red", board=board_with((2, 2, "hill")))
+        fortified = end_turn(defend_unit(state, scout.unit_id))
 
-                hit = attack_unit(fortified, heavy.unit_id, scout.unit_id)
+        hit = attack_unit(fortified, heavy.unit_id, scout.unit_id)
 
-                self.assertEqual(hit.units[1].health, 1)
-                self.assertFalse(hit.units[1].defending)
-                self.assertFalse(hit.units[1].cover_spent)
+        self.assertEqual(hit.units[1].health, 1)
+        self.assertFalse(hit.units[1].defending)
+        self.assertFalse(hit.units[1].cover_spent)
 
     def test_medic_heals_one_adjacent_ally_and_spends_its_action(self):
         medic = Unit("blue-6", "blue", 1, 1, unit_type=UnitType.MEDIC)

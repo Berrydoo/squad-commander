@@ -77,7 +77,10 @@ class TestMoveUnit(unittest.TestCase):
 
     def test_scout_can_move_diagonally_between_two_water_tiles(self):
         scout = Unit("blue-5", "blue", 5, 1, unit_type=UnitType.SCOUT)
-        board = board_with((4, 1, "water"), (5, 2, "water"), (5, 3, "water"), (4, 3, "forest"))
+        # Water at (3, 1) closes the three-step detour around the corner.
+        board = board_with(
+            (3, 1, "water"), (4, 1, "water"), (5, 2, "water"), (5, 3, "water"), (4, 3, "forest"),
+        )
         state = GameState((scout,), board=board)
         for destination in ((4, 2), (4, 3)):
             with self.subTest(destination=destination):

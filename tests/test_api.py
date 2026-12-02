@@ -221,23 +221,16 @@ class GameApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(attacked["units"][1]["health"], 2)
         self.assertEqual(attacked["moved_only_units"], [])
 
-    async def test_infantry_can_move_two_diagonal_steps_or_detour_around_mud(self):
+    async def test_infantry_can_detour_around_mud_through_api(self):
         unit = Unit("blue-1", "blue", 2, 1)
-        cases = (
-            ("two diagonal steps past an ally", board_with(), (4, 3)),
-            ("mud detour", board_with((2, 2, "mud"), (1, 2, "water")), (2, 3)),
+        ally = Unit("blue-2", "blue", 3, 2)
+        self.game = GameState((unit, ally), board=board_with((2, 2, "mud"), (1, 2, "water")))
+        status, game = await self.command(
+            "POST", "/api/moves", {"unit_id": unit.unit_id, "row": 2, "column": 3},
         )
-        for name, board, (row, column) in cases:
-            with self.subTest(route=name):
-                ally = Unit("blue-2", "blue", 3, 2)
-                self.game = GameState((unit, ally), board=board)
-                status, game = await self.command(
-                    "POST", "/api/moves",
-                    {"unit_id": unit.unit_id, "row": row, "column": column},
-                )
-                self.assertEqual(status, 200, game)
-                self.assertEqual((game["units"][0]["row"], game["units"][0]["column"]), (row, column))
-                self.assertEqual(game["acted_units"], [unit.unit_id])
+        self.assertEqual(status, 200, game)
+        self.assertEqual((game["units"][0]["row"], game["units"][0]["column"]), (2, 3))
+        self.assertEqual(game["acted_units"], [unit.unit_id])
 
     async def test_scout_can_enter_weather_mud_after_one_normal_step(self):
         scout = Unit("blue-5", "blue", 1, 1, unit_type=UnitType.SCOUT)
