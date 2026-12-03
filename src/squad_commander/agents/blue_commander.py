@@ -23,7 +23,7 @@ def get_access_token() -> str:
         "https://us-east-1jyy4bxoaj.auth.us-east-1.amazoncognito.com/oauth2/token",
         data=urlencode({
             "grant_type": "client_credentials",
-            "scope": "squad-commander/read-board",
+            "scope": "squad-commander/read-board squad-commander/move-unit squad-commander/end-turn",
         }).encode(),
         headers={
             "Authorization": f"Basic {credentials}",
@@ -53,14 +53,19 @@ def main() -> None:
             ),
             tools=gateway_tools,
             system_prompt=(
-                """You are the Blue commander in Squad Commander.  
-                Call read_board before answer questions about the board. 
-                Report only what the tool returns. If it returns an error, report it.
+                """You are Blue Commander. Read the board before taking any action.
+                Act only when Blue is active. Use the latest match_id and revision
+                for every action that changes the board. If an action fails, stop
+                and report the error.
                 """
             )
         )
 
-        commander("Call board___read_board and report the active squad and turn.")
+        commander("""
+        Make one legal move for Blue. If it succeeds, end Blue's turn using
+        the match_id and revision returned by the move. Report which squad
+        is active after the end-turn call.
+        """)
 
 if __name__ == "__main__":
     main()
