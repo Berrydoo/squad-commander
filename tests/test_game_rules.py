@@ -183,3 +183,15 @@ class GameRulesTests(unittest.TestCase):
         self.assertEqual(cleared.events, ("Mud enabled.", "Mud cleared."))
         with self.assertRaisesRegex(ValueError, "game is over"):
             set_condition(replace(cleared, winner="blue"), Condition.MUD, True)
+
+    def test_red_can_view_its_own_side_during_blue_turn(self):
+        blue = Unit("blue-1", "blue", 0, 0)
+        red = Unit("red-1", "red", 7, 7)
+        state = GameState((blue, red), conditions=Conditions(fog=True))
+
+        self.assertEqual(state.active_squad, "blue")
+        self.assertEqual(visible_squares(state), visible_squares(state, viewer="blue"))
+
+        red_view = visible_squares(state, viewer="red")
+        self.assertIn((7, 7), red_view)
+        self.assertNotIn((0, 0), red_view) 

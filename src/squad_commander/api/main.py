@@ -62,10 +62,11 @@ class ConditionRequest(MatchRequest):
     enabled: StrictBool
 
 
-def game_payload(match: Match) -> dict:
+def game_payload(match: Match, *, viewer: Literal["blue", "red"] | None = None) -> dict:
     state = match.game
-    visible = visible_squares(state)
+    visible = visible_squares(state, viewer=viewer)
     impact = match.attack_impact
+    own_turn = viewer is None or viewer == state.active_squad
     return {
         "match_id": match.match_id,
         "revision": match.revision,
@@ -93,11 +94,11 @@ def game_payload(match: Match) -> dict:
             if unit.health > 0 and (unit.row, unit.column) in visible
         ],
         "conditions": asdict(state.conditions),
-        "acted_units": state.acted_units,
-        "moved_only_units": state.moved_only_units,
+        "acted_units": state.acted_units if own_turn else (),
+        "moved_only_units": state.moved_only_units if own_turn else (),
         "winner": state.winner,
         "victory_reason": state.victory_reason,
-        "events": state.events,
+        "events": state.events if viewer is None else (),
         "agent_activity": [],
     }
 
@@ -145,6 +146,10 @@ def create_app(seed: int | None = None) -> FastAPI:
     @app.get("/api/game")
     def get_game():
         return game_payload(app.state.match)
+
+    @app.get("/api/game/views/{viewer}")
+    def get_squad_view(viewer: Literal["blue", "red"]):
+        return game_payload(app.state.match, viewer=viewer)
 
     @app.post("/api/moves")
     def post_move(move: MoveRequest):

@@ -122,12 +122,15 @@ def scout_unit(state: GameState, unit_id: str) -> GameState:
     return finish_action(state, unit, f"{unit_id} scouted.", replace(unit, scouting=True))
 
 
-def visible_squares(state: GameState) -> frozenset[tuple[int, int]]:
+def visible_squares(
+    state: GameState, *, viewer: str | None = None
+) -> frozenset[tuple[int, int]]:
+    viewer = state.active_squad if viewer is None else viewer
     if not state.conditions.fog:
         return frozenset((row, col) for row in range(BOARD_SIZE) for col in range(BOARD_SIZE))
     visible = set()
     for unit in state.units:
-        if unit.squad != state.active_squad or unit.health <= 0:
+        if unit.squad != viewer or unit.health <= 0:
             continue
         radius = sight_range(state, unit)
         visible.update(

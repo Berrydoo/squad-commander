@@ -59,6 +59,27 @@ class GameApiTests(unittest.IsolatedAsyncioTestCase):
         content_type = dict(start["headers"]).get(b"content-type", b"")
         return start["status"], json.loads(raw) if b"application/json" in content_type else raw
 
+    async def test_red_board_view_during_blue_turn(self):
+        self.game = GameState(
+            (Unit("blue-1", "blue", 0, 0), Unit("red-1", "red", 7, 7)),
+            conditions=Conditions(fog=True),
+            acted_units=("blue-1",),
+            moved_only_units=("blue-1",),
+            events=("Blue moved.",),
+        )
+
+        status, board = await self.request("GET", "/api/game/views/red")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(board["active_squad"], "blue")
+        self.assertEqual([unit["unit_id"] for unit in board["units"]], ["red-1"])
+        self.assertEqual(board["acted_units"], [])
+        self.assertEqual(board["moved_only_units"], [])
+        self.assertEqual(board["events"], [])
+
+        status, _ = await self.request("GET", "/api/game/views/green")
+        self.assertEqual(status, 422)
+
     async def test_home_board_and_schema(self):
         status, html = await self.request("GET", "/")
         self.assertEqual(status, 200)
