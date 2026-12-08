@@ -19,7 +19,6 @@ def read_board() -> dict:
     if board["active_squad"] != "blue":
         return {"error": "It's not Blue's turn."}
 
-    board["adjacent_moves"] = adjacent_moves(board)
     return board
 
 
@@ -52,32 +51,6 @@ def move_blue_unit(
             return json.load(response)
     except HTTPError as error:
         return {"error": json.load(error)["detail"], "status": error.code}
-
-def adjacent_moves(board: dict) -> list[dict]:
-    if board["winner"]:
-        return []
-
-    size = board["board_size"]
-    occupied = {(unit["row"], unit["column"]) for unit in board["units"]}
-    acted = set(board["acted_units"])
-    moves = []
-
-    for unit in board["units"]:
-        if unit["squad"] != "blue" or unit["unit_id"] in acted:
-            continue
-
-        for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            row = unit["row"] + dr
-            column = unit["column"] + dc
-            if (
-                0 <= row < size and 0 <= column < size
-                and board["visibility"][row][column]
-                and board["terrain"][row][column] not in ("water", "mud")
-                and (row, column) not in occupied
-            ):
-                moves.append({"unit_id": unit["unit_id"], "row": row, "column": column})
-
-    return moves
 
 @tool
 def end_blue_turn(match_id: str, revision: int) -> dict:
