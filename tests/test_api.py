@@ -112,6 +112,56 @@ class GameApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 200)
         self.assertEqual(attacked["legal_attacks"], [])
 
+    async def test_legal_moves_respect_pathfinding_and_unit_eligibility(self):
+        self.game = GameState(
+            (
+                Unit("blue-1", "blue", 2, 2),
+                Unit("blue-2", "blue", 2, 3),
+                Unit("blue-3", "blue", 3, 3, health=0),
+                Unit("blue-4", "blue", 5, 5, unit_type=UnitType.HEAVY),
+                Unit("red-1", "red", 1, 1),
+            ),
+            acted_units=("blue-2",),
+            moved_only_units=("blue-2",),
+            board=board_with((2, 1, "mud"), (1, 2, "water")),
+        )
+        status, board = await self.request("GET", "/api/game/views/blue")
+        self.assertEqual(status, 200)
+        moves = board["legal_moves"]
+        self.assertEqual(set(moves), {"blue-1", "blue-4"})
+        self.assertIn([2, 1], moves["blue-1"])
+        self.assertIn([2, 4], moves["blue-1"])
+        for square in ([2, 2], [2, 3], [1, 2], [1, 1], [2, 5]):
+            self.assertNotIn(square, moves["blue-1"])
+        self.assertIn([4, 4], moves["blue-4"])
+        self.assertNotIn([3, 3], moves["blue-4"])
+
+        status, inactive = await self.request("GET", "/api/game/views/red")
+        self.assertEqual(status, 200)
+        self.assertEqual(inactive["legal_moves"], {})
+
+        status, moved = await self.request(
+            "POST", "/api/moves",
+            {**self.match_version(board), "unit_id": "blue-1", "row": 2, "column": 4},
+        )
+        self.assertEqual(status, 200)
+        self.assertNotIn("blue-1", moved["legal_moves"])
+
+    async def test_legal_moves_do_not_reveal_hidden_enemy_positions(self):
+        blue = Unit("blue-1", "blue", 2, 2)
+        red = Unit("red-1", "red", 2, 4)
+        self.game = GameState((blue, red), conditions=Conditions(fog=True))
+        status, near = await self.request("GET", "/api/game/views/blue")
+        self.assertEqual(status, 200)
+        self.assertFalse(near["visibility"][2][4])
+        self.assertNotIn([2, 4], near["legal_moves"]["blue-1"])
+        self.assertIn([2, 3], near["legal_moves"]["blue-1"])
+
+        self.game = replace(self.game, units=(blue, replace(red, row=7, column=7)))
+        status, far = await self.request("GET", "/api/game/views/blue")
+        self.assertEqual(status, 200)
+        self.assertEqual(near["legal_moves"], far["legal_moves"])
+
     async def test_home_board_and_schema(self):
         status, html = await self.request("GET", "/")
         self.assertEqual(status, 200)

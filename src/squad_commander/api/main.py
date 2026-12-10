@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt
 from squad_commander.engine.actions import (
     attack_unit, defend_unit, find_unit, heal_unit, legal_attacks, scout_unit, visible_squares,
 )
-from squad_commander.engine.movement import move_unit
+from squad_commander.engine.movement import legal_moves, move_unit
 from squad_commander.engine.scenario import set_condition
 from squad_commander.engine.state import BOARD_SIZE, MAX_HEALTH, Condition, GameState, initial_state
 from squad_commander.engine.terrain import terrain_at
@@ -97,6 +97,7 @@ def game_payload(match: Match, *, viewer: Literal["blue", "red"] | None = None) 
         "acted_units": state.acted_units if own_turn else (),
         "moved_only_units": state.moved_only_units if own_turn else (),
         "legal_attacks": legal_attacks(state, visible) if own_turn else [],
+        "legal_moves": legal_moves(state, visible) if own_turn else {},
         "winner": state.winner,
         "victory_reason": state.victory_reason,
         "events": state.events if viewer is None else (),

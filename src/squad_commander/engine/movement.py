@@ -42,6 +42,38 @@ def reachable_squares(
     return remaining.keys() - {start}
 
 
+def occupied_squares(state: GameState) -> dict[Square, str]:
+    return {(unit.row, unit.column): unit.squad for unit in state.units if unit.health > 0}
+
+
+def legal_moves(state: GameState, visible: frozenset[Square]) -> dict[str, list[Square]]:
+    if state.winner:
+        return {}
+
+    occupied = occupied_squares(state)
+    blocked = {square for square, squad in occupied.items() if squad != state.active_squad}
+    # Treat unseen squares as possible enemy blockers, including at diagonal corners.
+    blocked.update(
+        (row, column)
+        for row in range(BOARD_SIZE)
+        for column in range(BOARD_SIZE)
+        if (row, column) not in visible
+    )
+    moves = {}
+    for candidate in state.units:
+        if candidate.squad != state.active_squad:
+            continue
+        try:
+            unit = unit_for_action(state, candidate.unit_id)
+        except ValueError:
+            continue
+        reachable = reachable_squares(state, (unit.row, unit.column), blocked, unit.movement_points)
+        destinations = sorted(reachable - occupied.keys())
+        if destinations:
+            moves[unit.unit_id] = destinations
+    return moves
+
+
 def move_unit(state: GameState, unit_id: str, new_row: int, new_column: int) -> GameState:
     unit = unit_for_action(state, unit_id)
     if not (0 <= new_row < BOARD_SIZE and 0 <= new_column < BOARD_SIZE):
@@ -58,11 +90,7 @@ def move_unit(state: GameState, unit_id: str, new_row: int, new_column: int) -> 
     if terrain == "water":
         raise ValueError(f"Invalid move for unit {unit_id}. Units cannot move into water.")
 
-    occupied = {
-        (other.row, other.column): other.squad
-        for other in state.units
-        if other is not unit and other.health > 0
-    }
+    occupied = occupied_squares(state)
     if destination in occupied:
         raise ValueError(f"New position {destination} is already occupied by another unit.")
     enemy_squares = {square for square, squad in occupied.items() if squad != unit.squad}

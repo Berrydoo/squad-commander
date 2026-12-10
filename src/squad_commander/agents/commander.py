@@ -8,6 +8,8 @@ from strands import Agent
 from strands.models.bedrock import BedrockModel
 from strands.tools.mcp import MCPClient
 
+from squad_commander.tools.field_intelligence import ask_field_intelligence
+
 gateway_url = "https://squad-commander-gw-auth-sephumjnzs.gateway.bedrock-agentcore.us-east-1.amazonaws.com/mcp"
 
 def get_access_token(client_id: str, secret_variable: str) -> str:
@@ -20,7 +22,12 @@ def get_access_token(client_id: str, secret_variable: str) -> str:
         "https://us-east-1jyy4bxoaj.auth.us-east-1.amazoncognito.com/oauth2/token",
         data=urlencode({
             "grant_type": "client_credentials",
-            "scope": "squad-commander/read-board squad-commander/move-unit squad-commander/end-turn",
+            "scope": (
+                "squad-commander/read-board "
+                "squad-commander/move-unit "
+                "squad-commander/end-turn "
+                "squad-commander/attack-unit"
+            ),
         }).encode(),
         headers={
             "Authorization": f"Basic {credentials}",
@@ -32,7 +39,13 @@ def get_access_token(client_id: str, secret_variable: str) -> str:
     with urlopen(request, timeout=10) as response:
         return json.load(response)["access_token"]
 
-def run_commander(squad: str, client_id: str, secret_variable: str) -> None:
+def run_commander(
+    squad: str,
+    client_id: str,
+    secret_variable: str,
+    *,
+    order: str | None = None,
+) -> None:
     token = get_access_token(client_id, secret_variable)
 
     with MCPClient(
@@ -54,20 +67,36 @@ def run_commander(squad: str, client_id: str, secret_variable: str) -> None:
                 model_id="us.amazon.nova-2-lite-v1:0",
                 region_name="us-east-1",
             ),
-            tools=gateway_tools,
+            tools=[*gateway_tools, ask_field_intelligence],
             system_prompt=(
                 f"""You are {squad.title()} Commander. Before taking any action, call
                 SquadBoard___read_board with squad set to "{squad}".
                 Act only when {squad.title()} is active. Use the latest match_id and revision
                 for every action that changes the board. If an action fails, stop
-                and report the error.
+                and report the error. 
+                When a question about game rules, unit abilities, or terrain affects your decision, consult ask_field_intelligence before choosing an action.
                 """
             )
         )
 
         commander(f"""
-        Make one legal move with SquadMove___move_unit and squad set to "{squad}".
-        If it succeeds, call SquadTurn___end_turn with squad set to "{squad}"
-        and the match_id and revision returned by the move.
-        Report which squad is active after the end-turn call.
+        Read the board for "{squad}". If another squad is active or the match
+        has a winner, report the board status and stop.
+
+        Turn objective: {order or "Choose a legal action that improves your squad's position."}
+        Follow this objective within the turn rules below.
+        
+        Play one turn for "{squad}". Make at most one legal move and at most
+        one legal attack. Choose a move only from the latest board's legal_moves.
+        Each key is a unit_id and its values are allowed [row, column] pairs.
+        If legal_moves is empty or missing, skip the move.
+        You may attack without moving, or move first to set up an attack.
+        Choose an attack only from the latest board's legal_attacks
+        list and use the unit_id and target_id from that entry. If the list is
+        empty or missing, skip the attack. Call SquadBoard___read_board again
+        after a successful move before choosing an attack.
+
+        Use the latest match_id and revision for every action. If the match is
+        still in progress after your actions, call SquadTurn___end_turn once.
+        Summarize what you did and report which squad is active or who won.
         """)
