@@ -1,7 +1,7 @@
 from dataclasses import replace
 
 from .state import BOARD_SIZE, GameState, Unit, UnitType, record_event
-from .terrain import COVER_TERRAIN, terrain_at
+from .terrain import COVER_TERRAIN, Square, terrain_at
 
 
 def require_playable(state: GameState) -> None:
@@ -53,13 +53,43 @@ def finish_action(
     return record_event(updated, message)
 
 
+def attack_target_error(actor: Unit, target: Unit) -> str | None:
+    if target.squad == actor.squad or target.health == 0:
+        return "Choose an opposing unit still in play."
+    if square_distance(actor, target.row, target.column) != 1:
+        return "An attack requires an adjacent opposing unit."
+    return None
+
+
+def legal_attacks(state: GameState, visible: frozenset[Square]) -> list[dict[str, str]]:
+    if state.winner:
+        return []
+
+    attacks = []
+    visible_enemies = [
+        unit for unit in state.units
+        if unit.squad != state.active_squad and (unit.row, unit.column) in visible
+    ]
+    for unit in state.units:
+        if unit.squad != state.active_squad:
+            continue
+        try:
+            actor = unit_for_action(state, unit.unit_id, attack=True)
+        except ValueError:
+            continue
+        for target in visible_enemies:
+            if attack_target_error(actor, target) is None:
+                attacks.append({"unit_id": actor.unit_id, "target_id": target.unit_id})
+
+    return attacks
+
+
 def attack_unit(state: GameState, unit_id: str, target_id: str) -> GameState:
     actor = unit_for_action(state, unit_id, attack=True)
     target = find_unit(state, target_id)
-    if target.squad == actor.squad or target.health == 0:
-        raise ValueError("Choose an opposing unit still in play.")
-    if square_distance(actor, target.row, target.column) != 1:
-        raise ValueError("An attack requires an adjacent opposing unit.")
+    error = attack_target_error(actor, target)
+    if error:
+        raise ValueError(error)
 
     terrain = terrain_at(state.board, target.row, target.column)
     has_cover = terrain in COVER_TERRAIN and not target.cover_spent

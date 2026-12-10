@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt
 
 from squad_commander.engine.actions import (
-    attack_unit, defend_unit, find_unit, heal_unit, scout_unit, visible_squares,
+    attack_unit, defend_unit, find_unit, heal_unit, legal_attacks, scout_unit, visible_squares,
 )
 from squad_commander.engine.movement import move_unit
 from squad_commander.engine.scenario import set_condition
@@ -96,6 +96,7 @@ def game_payload(match: Match, *, viewer: Literal["blue", "red"] | None = None) 
         "conditions": asdict(state.conditions),
         "acted_units": state.acted_units if own_turn else (),
         "moved_only_units": state.moved_only_units if own_turn else (),
+        "legal_attacks": legal_attacks(state, visible) if own_turn else [],
         "winner": state.winner,
         "victory_reason": state.victory_reason,
         "events": state.events if viewer is None else (),

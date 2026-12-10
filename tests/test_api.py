@@ -80,6 +80,38 @@ class GameApiTests(unittest.IsolatedAsyncioTestCase):
         status, _ = await self.request("GET", "/api/game/views/green")
         self.assertEqual(status, 422)
 
+    async def test_legal_attacks_list_excludes_ineligible_and_nonadjacent_units(self):
+        self.game = GameState(
+            (
+                Unit("red-1", "red", 6, 7),
+                Unit("red-2", "red", 6, 6),
+                Unit("red-3", "red", 7, 6, health=0),
+                Unit("red-4", "red", 5, 7, unit_type=UnitType.HEAVY),
+                Unit("blue-1", "blue", 4, 0),
+                Unit("blue-2", "blue", 7, 5, health=0),
+                Unit("blue-5", "blue", 7, 7),
+            ),
+            active_squad="red",
+            conditions=Conditions(fog=True),
+            acted_units=("red-1", "red-2"),
+            moved_only_units=("red-2",),
+        )
+        status, board = await self.request("GET", "/api/game/views/red")
+        self.assertEqual(status, 200)
+        self.assertFalse(board["visibility"][4][0])
+        self.assertEqual(board["legal_attacks"], [{"unit_id": "red-2", "target_id": "blue-5"}])
+
+        status, other_view = await self.request("GET", "/api/game/views/blue")
+        self.assertEqual(status, 200)
+        self.assertEqual(other_view["legal_attacks"], [])
+
+        status, attacked = await self.request(
+            "POST", "/api/actions",
+            {**self.match_version(board), "action": "attack", **board["legal_attacks"][0]},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(attacked["legal_attacks"], [])
+
     async def test_home_board_and_schema(self):
         status, html = await self.request("GET", "/")
         self.assertEqual(status, 200)
